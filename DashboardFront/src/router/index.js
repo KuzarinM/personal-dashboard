@@ -62,7 +62,7 @@ const router = createRouter({
         // Если произошла непредвиденная ошибка — отправляем на логин
         next('/login')
       }
-    },,
+    },
     {
       path: '/:dashboardId(\\d+)',
       name: 'dashboard',

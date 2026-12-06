@@ -1,4 +1,5 @@
-﻿using DashboardApi.Data;
+﻿
+using DashboardApi.Data;
 using DashboardApi.Data.Models;
 using DashboardApi.DTOs.Categories;
 using DashboardApi.DTOs.Nodes;
@@ -24,34 +25,49 @@ namespace DashboardApi.Controllers
             _hub = hub;
         }
 
-        private int GetUserId() => int.Parse(User.FindFirst("id")?.Value ?? "0");
-
-        // Вспомогательный метод проверки доступа
-        private async Task<bool> CheckAccess(int dashboardId)
+        private int GetUserId()
         {
-            var dash = await _db.Dashboards.AsNoTracking().FirstOrDefaultAsync(d => d.Id == dashboardId);
-            return dash != null && dash.UserId == GetUserId();
+            var claim = User.FindFirst("id");
+            return claim != null && int.TryParse(claim.Value, out var id) ? id : 0;
         }
 
-        // PUT: api/content/{dashboardId}/structure
-        // Полная перезапись категорий и ссылок
+        private async Task<bool> CanRead(int dashboardId)
+        {
+            var dash = await _db.Dashboards.AsNoTracking().FirstOrDefaultAsync(d => d.Id == dashboardId);
+            if (dash == null) return false;
+            if (dash.IsPublic) return true;
+            var uid = GetUserId();
+            if (uid == 0) return false;
+            if (dash.UserId == uid) return true;
+            return await _db.DashboardAccesses.AnyAsync(a => a.DashboardId == dashboardId && a.UserId == uid);
+        }
+
+        private async Task<bool> CanEdit(int dashboardId)
+        {
+            var uid = GetUserId();
+            if (uid == 0) return false;
+            var dash = await _db.Dashboards.AsNoTracking().FirstOrDefaultAsync(d => d.Id == dashboardId);
+            if (dash == null) return false;
+            if (dash.UserId == uid) return true;
+            var access = await _db.DashboardAccesses.AsNoTracking()
+                .FirstOrDefaultAsync(a => a.DashboardId == dashboardId && a.UserId == uid);
+            return access != null && access.Role == "Editor";
+        }
+
         [HttpPut("{dashboardId}/structure")]
         public async Task<IActionResult> UpdateStructure(int dashboardId, [FromBody] UpdateContentDto dto)
         {
-            // 1. Проверяем доступ
+            if (!await CanEdit(dashboardId)) return Forbid();
+
             var dash = await _db.Dashboards
                 .Include(d => d.Categories).ThenInclude(c => c.Items)
                 .FirstOrDefaultAsync(d => d.Id == dashboardId);
 
             if (dash == null) return NotFound();
-            if (dash.UserId != GetUserId()) return Forbid();
 
-            // 2. Очистка старого (Стратегия: Wipe & Replace)
-            // Это проще и надежнее для CMS-подобных списков, чем вычислять diff
             _db.Items.RemoveRange(dash.Categories.SelectMany(c => c.Items));
             _db.Categories.RemoveRange(dash.Categories);
 
-            // 3. Создание нового
             int catOrder = 0;
             foreach (var catDto in dto.Categories)
             {
@@ -73,49 +89,55 @@ namespace DashboardApi.Controllers
             }
 
             await _db.SaveChangesAsync();
-
             await _hub.Clients.Group(dashboardId.ToString()).SendAsync("InvalidateData", "content");
-
             return Ok(new { success = true });
         }
 
-        // --- GET NOTES ---
-
-        // 1. Получить АКТИВНЫЕ заметки (для рабочего стола)
         [HttpGet("{dashboardId}/notes")]
+        [AllowAnonymous]
         public async Task<IActionResult> GetActiveNotes(int dashboardId)
         {
-            // Можно добавить проверку IsPublic для чтения, если нужно
+            if (!await CanRead(dashboardId))
+                return GetUserId() == 0 ? Unauthorized() : Forbid();
+
             var notes = await _db.Notes
-                .Where(n => n.DashboardId == dashboardId && !n.IsArchived) // Только НЕ архивные
-                .Select(n => new NoteDto(n.Id, n.Title, n.Content, n.IsArchived, n.IsPinned,n.Type, n.PublicId))
+                .AsNoTracking()
+                .Where(n => n.DashboardId == dashboardId && !n.IsArchived)
+                .OrderByDescending(n => n.IsPinned)
+                .ThenBy(n => n.Order)
+                .ThenByDescending(n => n.Id)
+                .Select(n => new NoteDto(n.Id, n.Title, n.Content, n.IsArchived, n.IsPinned, n.Type, n.PublicId, n.Order))
                 .ToListAsync();
+
             return Ok(notes);
         }
 
-        // 2. Получить АРХИВНЫЕ заметки (отдельный экран/модалка)
         [HttpGet("{dashboardId}/notes/archive")]
         public async Task<IActionResult> GetArchivedNotes(int dashboardId)
         {
-            if (!await CheckAccess(dashboardId)) return Forbid(); // Архив обычно приватный
+            if (!await CanEdit(dashboardId)) return Forbid();
 
             var notes = await _db.Notes
-                .Where(n => n.DashboardId == dashboardId && n.IsArchived) // Только архивные
-                .Select(n => new NoteDto(n.Id, n.Title, n.Content, n.IsArchived, n.IsPinned,  n.Type, n.PublicId))
+                .AsNoTracking()
+                .Where(n => n.DashboardId == dashboardId && n.IsArchived)
+                .OrderByDescending(n => n.Id)
+                .Select(n => new NoteDto(n.Id, n.Title, n.Content, n.IsArchived, n.IsPinned, n.Type, n.PublicId, n.Order))
                 .ToListAsync();
+
             return Ok(notes);
         }
 
         [HttpPut("{dashboardId}/notes")]
         public async Task<IActionResult> SaveActiveNotes(int dashboardId, [FromBody] List<NoteDto> notesDto)
         {
-            if (!await CheckAccess(dashboardId)) return Forbid();
+            if (!await CanEdit(dashboardId)) return Forbid();
 
             var existingNotes = await _db.Notes
                 .Where(n => n.DashboardId == dashboardId && !n.IsArchived)
                 .ToListAsync();
 
             var processedNotes = new List<Note>();
+            int orderIndex = 0;
 
             foreach (var dto in notesDto)
             {
@@ -133,11 +155,8 @@ namespace DashboardApi.Controllers
                 note.Content = dto.Content;
                 note.IsPinned = dto.IsPinned;
                 note.PublicId = dto.PublicId;
-
-                // Сохраняем Тип
                 note.Type = dto.Type ?? "Text";
-
-                // PublicId не меняем здесь, для этого отдельные методы
+                note.Order = orderIndex++;
 
                 processedNotes.Add(note);
             }
@@ -147,82 +166,72 @@ namespace DashboardApi.Controllers
 
             await _db.SaveChangesAsync();
 
-            // Возвращаем DTO
-            var result = processedNotes.Select(n => new NoteDto(n.Id, n.Title, n.Content, n.IsArchived, n.IsPinned, n.Type, n.PublicId)).ToList();
+            var result = processedNotes.Select(n => new NoteDto(n.Id, n.Title, n.Content, n.IsArchived, n.IsPinned, n.Type, n.PublicId, n.Order)).ToList();
             return Ok(result);
         }
-
-        // --- SHARING ---
 
         [HttpPost("{dashboardId}/notes/{noteId}/share")]
         public async Task<IActionResult> ShareNote(int dashboardId, int noteId)
         {
-            if (!await CheckAccess(dashboardId)) return Forbid();
-
-            var note = await _db.Notes.FirstOrDefaultAsync(n => n.Id == noteId);
+            if (!await CanEdit(dashboardId)) return Forbid();
+            var note = await _db.Notes.FirstOrDefaultAsync(n => n.Id == noteId && n.DashboardId == dashboardId);
             if (note == null) return NotFound();
 
-            // Генерируем GUID, если его нет
             if (note.PublicId == null) note.PublicId = Guid.NewGuid();
-
             await _db.SaveChangesAsync();
+
             return Ok(new { publicId = note.PublicId });
         }
 
         [HttpDelete("{dashboardId}/notes/{noteId}/share")]
         public async Task<IActionResult> UnshareNote(int dashboardId, int noteId)
         {
-            if (!await CheckAccess(dashboardId)) return Forbid();
-
-            var note = await _db.Notes.FirstOrDefaultAsync(n => n.Id == noteId);
+            if (!await CanEdit(dashboardId)) return Forbid();
+            var note = await _db.Notes.FirstOrDefaultAsync(n => n.Id == noteId && n.DashboardId == dashboardId);
             if (note == null) return NotFound();
 
-            note.PublicId = null; // Закрываем доступ
+            note.PublicId = null;
             await _db.SaveChangesAsync();
+
             return Ok();
         }
 
-        // --- ACTIONS (Archive / Restore / Delete) ---
-
-        // 4. Отправить в архив
         [HttpPost("{dashboardId}/notes/{noteId}/archive")]
         public async Task<IActionResult> ArchiveNote(int dashboardId, int noteId)
         {
-            if (!await CheckAccess(dashboardId)) return Forbid();
-
+            if (!await CanEdit(dashboardId)) return Forbid();
             var note = await _db.Notes.FirstOrDefaultAsync(n => n.Id == noteId && n.DashboardId == dashboardId);
             if (note == null) return NotFound();
 
-            note.IsArchived = true; // Просто меняем флаг
+            note.IsArchived = true;
             await _db.SaveChangesAsync();
+
             return Ok(new { success = true });
         }
 
-        // 5. Восстановить из архива
         [HttpPost("{dashboardId}/notes/{noteId}/restore")]
         public async Task<IActionResult> RestoreNote(int dashboardId, int noteId)
         {
-            if (!await CheckAccess(dashboardId)) return Forbid();
-
+            if (!await CanEdit(dashboardId)) return Forbid();
             var note = await _db.Notes.FirstOrDefaultAsync(n => n.Id == noteId && n.DashboardId == dashboardId);
             if (note == null) return NotFound();
 
-            note.IsArchived = false; // Возвращаем в строй
+            note.IsArchived = false;
             await _db.SaveChangesAsync();
+
             return Ok(new { success = true });
         }
 
-        // 6. Удалить навсегда (например, из архива)
         [HttpDelete("{dashboardId}/notes/{noteId}")]
         public async Task<IActionResult> DeleteNote(int dashboardId, int noteId)
         {
-            if (!await CheckAccess(dashboardId)) return Forbid();
-
+            if (!await CanEdit(dashboardId)) return Forbid();
             var note = await _db.Notes.FirstOrDefaultAsync(n => n.Id == noteId && n.DashboardId == dashboardId);
             if (note == null) return NotFound();
 
             _db.Notes.Remove(note);
             await _db.SaveChangesAsync();
+
             return Ok(new { success = true });
         }
     }

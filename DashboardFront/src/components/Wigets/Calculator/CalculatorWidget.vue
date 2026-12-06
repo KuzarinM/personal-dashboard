@@ -52,7 +52,9 @@ const handleKeydown = (e) => {
 
 // Слушаем клавиши только когда мышь над виджетом (чтобы не конфликтовать с другими)
 const isHovered = ref(false)
-onMounted(() => window.addEventListener('keydown', (e) => isHovered.value && handleKeydown(e)))
+const onWindowKeydown = (e) => isHovered.value && handleKeydown(e)
+onMounted(() => window.addEventListener('keydown', onWindowKeydown))
+onUnmounted(() => window.removeEventListener('keydown', onWindowKeydown))
 </script>
 
 <template>

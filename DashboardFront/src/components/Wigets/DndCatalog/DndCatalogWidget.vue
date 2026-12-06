@@ -15,8 +15,8 @@ const loading = ref(true)
 
 const { on, off } = useSignalR()
 
-const editingItemIndex = ref(null)
-const editingSpellIndex = ref(null)
+const editingItem = ref(null)
+const editingSpell = ref(null)
 
 const loadCatalog = async () => {
   loading.value = true
@@ -83,35 +83,40 @@ const filteredSpells = computed(() => {
 
 const startAddCategoryItem = () => {
   if (!catalog.value.items) catalog.value.items = []
-  catalog.value.items.unshift({ name: 'Новый предмет', tags: ['снаряжение'], tagsRaw: 'снаряжение', url: '', desc: '' })
-  editingItemIndex.value = 0
+  const newItem = { name: 'Новый предмет', tags: ['снаряжение'], tagsRaw: 'снаряжение', url: '', desc: '' }
+  catalog.value.items.unshift(newItem)
+  editingItem.value = newItem
   activeTab.value = 'items'
 }
 
 const startAddCategorySpell = () => {
   if (!catalog.value.spells) catalog.value.spells = []
-  catalog.value.spells.unshift({ name: 'Новое заклинание', level: 1, isRitual: false, url: '', desc: '' })
-  editingSpellIndex.value = 0
+  const newSpell = { name: 'Новое заклинание', level: 1, isRitual: false, url: '', desc: '' }
+  catalog.value.spells.unshift(newSpell)
+  editingSpell.value = newSpell
   activeTab.value = 'spells'
 }
 
-const removeItem = (idx) => {
-  catalog.value.items.splice(idx, 1)
+const removeItem = (item) => {
+  const realIdx = catalog.value.items.indexOf(item)
+  if (realIdx !== -1) catalog.value.items.splice(realIdx, 1)
   saveCatalog()
 }
 
-const removeSpell = (idx) => {
-  catalog.value.spells.splice(idx, 1)
+const removeSpell = (spell) => {
+  const realIdx = catalog.value.spells.indexOf(spell)
+  if (realIdx !== -1) catalog.value.spells.splice(realIdx, 1)
   saveCatalog()
 }
 
 const saveEdit = () => {
-  if (editingItemIndex.value !== null) {
-    const item = catalog.value.items[editingItemIndex.value]
-    item.tags = item.tagsRaw ? item.tagsRaw.split(',').map(t => t.trim().toLowerCase()).filter(Boolean) : []
+  if (editingItem.value) {
+    editingItem.value.tags = editingItem.value.tagsRaw
+      ? editingItem.value.tagsRaw.split(',').map(t => t.trim().toLowerCase()).filter(Boolean)
+      : []
   }
-  editingItemIndex.value = null
-  editingSpellIndex.value = null
+  editingItem.value = null
+  editingSpell.value = null
   saveCatalog()
 }
 </script>
@@ -165,13 +170,13 @@ const saveEdit = () => {
         <div v-if="activeTab === 'items'" class="overflow-y-auto custom-scrollbar flex-1 space-y-2 pr-1 max-h-[400px]">
           <div v-for="(item, idx) in filteredItems" :key="idx" class="p-2.5 bg-zinc-950/20 border border-zinc-800 rounded-sm flex flex-col gap-1 relative">
             
-            <div v-if="editingItemIndex !== idx" class="flex justify-between items-start">
+            <div v-if="editingItem !== item" class="flex justify-between items-start">
               <div class="truncate">
                 <span class="font-bold text-zinc-200">{{ item.name }}</span>
               </div>
               <div class="flex items-center gap-2" v-if="allowEdit">
-                <button @click="editingItemIndex = idx" class="text-[8px] text-zinc-500 hover:text-emerald-400 outline-none">[ИЗМЕН.]</button>
-                <button @click="removeItem(idx)" class="text-[9px] text-zinc-600 hover:text-red-500 font-bold outline-none">×</button>
+                <button @click="editingItem = item" class="text-[8px] text-zinc-500 hover:text-emerald-400 outline-none">[ИЗМЕН.]</button>
+                <button @click="removeItem(item)" class="text-[9px] text-zinc-600 hover:text-red-500 font-bold outline-none">×</button>
               </div>
             </div>
 
@@ -198,11 +203,11 @@ const saveEdit = () => {
         <div v-if="activeTab === 'spells'" class="overflow-y-auto custom-scrollbar flex-1 space-y-2 pr-1 max-h-[400px]">
           <div v-for="(spell, idx) in filteredSpells" :key="idx" class="p-2.5 bg-zinc-950/20 border border-zinc-800 rounded-sm flex flex-col gap-1 relative">
             
-            <div v-if="editingSpellIndex !== idx" class="flex justify-between items-start">
+            <div v-if="editingSpell !== spell" class="flex justify-between items-start">
               <span class="font-bold text-zinc-200">{{ spell.name }} <span class="text-zinc-600 font-normal text-[8px]">({{ spell.level }} кр.)</span></span>
               <div class="flex items-center gap-2" v-if="allowEdit">
-                <button @click="editingSpellIndex = idx" class="text-[8px] text-zinc-500 hover:text-emerald-400 outline-none">[ИЗМЕН.]</button>
-                <button @click="removeSpell(idx)" class="text-[9px] text-zinc-600 hover:text-red-500 font-bold outline-none">×</button>
+                <button @click="editingSpell = spell" class="text-[8px] text-zinc-500 hover:text-emerald-400 outline-none">[ИЗМЕН.]</button>
+                <button @click="removeSpell(spell)" class="text-[9px] text-zinc-600 hover:text-red-500 font-bold outline-none">×</button>
               </div>
             </div>
 

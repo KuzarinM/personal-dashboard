@@ -7,6 +7,7 @@
         bool IsArchived = false,
         bool IsPinned = false,
         string Type = "Text",
-        Guid? PublicId = null
+        Guid? PublicId = null,
+        int Order = 0
     );
 }

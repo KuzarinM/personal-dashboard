@@ -26,13 +26,17 @@ namespace DashboardApi.Data
         public DbSet<ReportSnapshot> ReportSnapshots { get; set; }
         public DbSet<DndCharacter> DndCharacters { get; set; }
         public DbSet<DndCatalog> DndCatalogs { get; set; }
+        public DbSet<Pop3SeenMessage> Pop3SeenMessages { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
 
-            // Глобальная уникальность имени тега
             modelBuilder.Entity<Tag>().HasIndex(t => t.Name).IsUnique();
+
+            modelBuilder.Entity<Pop3SeenMessage>()
+                .HasIndex(p => new { p.DashboardId, p.MessageUid })
+                .IsUnique();
         }
     }
 }

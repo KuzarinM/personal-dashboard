@@ -1,4 +1,5 @@
-﻿using DashboardApi.Data;
+﻿
+using DashboardApi.Data;
 using DashboardApi.Data.Models;
 using DashboardApi.DTOs.Weather;
 using DashboardApi.Services;
@@ -22,10 +23,21 @@ namespace DashboardApi.Controllers
             _service = service;
         }
 
-        // Helper
-        private int GetUserId() => int.Parse(User.FindFirst("id")?.Value ?? "0");
+        private int GetUserId()
+        {
+            var claim = User.FindFirst("id");
+            return claim != null && int.TryParse(claim.Value, out var id) ? id : 0;
+        }
 
-        // 1. Поиск города (публичный или закрытый - по желанию, пусть будет открытым для удобства)
+        private async Task<bool> CanRead(Dashboard dash)
+        {
+            if (dash.IsPublic) return true;
+            var uid = GetUserId();
+            if (uid == 0) return false;
+            if (dash.UserId == uid) return true;
+            return await _db.DashboardAccesses.AnyAsync(a => a.DashboardId == dash.Id && a.UserId == uid);
+        }
+
         [HttpGet("search")]
         public async Task<IActionResult> SearchCity([FromQuery] string q)
         {
@@ -34,7 +46,6 @@ namespace DashboardApi.Controllers
             return Ok(results);
         }
 
-        // 2. Сохранение настроек погоды для дашборда
         [HttpPut("dashboards/{dashboardId}/settings")]
         [Authorize]
         public async Task<IActionResult> SaveSettings(int dashboardId, [FromBody] WeatherConfigDto dto)
@@ -46,7 +57,6 @@ namespace DashboardApi.Controllers
             if (dash == null) return NotFound();
             if (dash.UserId != GetUserId()) return Forbid();
 
-            // Ищем существующую интеграцию или создаем новую
             var integration = dash.Integrations.FirstOrDefault(i => i.Type == "Weather");
             if (integration == null)
             {
@@ -54,38 +64,29 @@ namespace DashboardApi.Controllers
                 _db.Integrations.Add(integration);
             }
 
-            // Сохраняем Lat/Lon/CityName в JSON поле
             integration.ConfigJson = JsonConvert.SerializeObject(dto);
             await _db.SaveChangesAsync();
-
             return Ok(new { success = true });
         }
 
-        // 3. Получение погоды для дашборда
         [HttpGet("dashboards/{dashboardId}")]
         public async Task<IActionResult> GetDashboardWeather(int dashboardId)
         {
-            // Читаем конфиг из базы
+            var dash = await _db.Dashboards.AsNoTracking().FirstOrDefaultAsync(d => d.Id == dashboardId);
+            if (dash == null) return NotFound();
+            if (!await CanRead(dash)) return GetUserId() == 0 ? Unauthorized() : Forbid();
+
             var integration = await _db.Integrations
-                .Include(i => i.Dashboard)
+                .AsNoTracking()
                 .FirstOrDefaultAsync(i => i.DashboardId == dashboardId && i.Type == "Weather");
 
             if (integration == null || string.IsNullOrEmpty(integration.ConfigJson))
                 return Ok(new { notConfigured = true });
 
-            // Проверка прав (если дашборд приватный - нужна авторизация)
-            // Если вы хотите показывать погоду на публичном дашборде - эту проверку можно убрать/ослабить
-            if (!integration.Dashboard.IsPublic)
-            {
-                // Простейшая проверка, есть ли юзер вообще (для токена)
-                // В идеале можно сверить ID, если фронт передает токен
-            }
-
             try
             {
                 var config = JsonConvert.DeserializeObject<WeatherConfigDto>(integration.ConfigJson);
                 if (config == null) return BadRequest("Invalid config");
-
                 var data = await _service.GetForecastAsync(config.Latitude, config.Longitude);
                 return Ok(data);
             }
@@ -98,14 +99,17 @@ namespace DashboardApi.Controllers
         [HttpGet("dashboards/{dashboardId}/settings")]
         public async Task<IActionResult> GetWeatherSettings(int dashboardId)
         {
+            var dash = await _db.Dashboards.AsNoTracking().FirstOrDefaultAsync(d => d.Id == dashboardId);
+            if (dash == null) return NotFound();
+            if (!await CanRead(dash)) return GetUserId() == 0 ? Unauthorized() : Forbid();
+
             var integration = await _db.Integrations
                 .AsNoTracking()
                 .FirstOrDefaultAsync(i => i.DashboardId == dashboardId && i.Type == "Weather");
 
             if (integration == null || string.IsNullOrEmpty(integration.ConfigJson))
-                return Ok(new { }); // Пустой объект
+                return Ok(new { });
 
-            // Возвращаем сохраненный конфиг (там есть cityName)
             return Content(integration.ConfigJson, "application/json");
         }
     }

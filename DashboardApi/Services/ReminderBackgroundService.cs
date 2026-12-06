@@ -1,7 +1,9 @@
-﻿using DashboardApi.Data;
+﻿
+using DashboardApi.Data;
 using DashboardApi.Hubs;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
+using System.Collections.Concurrent;
 
 namespace DashboardApi.Services
 {
@@ -9,6 +11,7 @@ namespace DashboardApi.Services
     {
         private readonly IServiceProvider _services;
         private readonly IHubContext<NotificationHub> _hub;
+        private readonly ConcurrentDictionary<int, DateTime> _sentTracker = new();
 
         public ReminderBackgroundService(IServiceProvider services, IHubContext<NotificationHub> hub)
         {
@@ -22,33 +25,39 @@ namespace DashboardApi.Services
             {
                 try
                 {
-                    using (var scope = _services.CreateScope())
+                    using var scope = _services.CreateScope();
+                    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                    var now = DateTime.UtcNow;
+
+                    var reminders = await db.Reminders
+                        .AsNoTracking()
+                        .Where(r => r.TargetTime <= now && r.TargetTime > now.AddSeconds(-30))
+                        .ToListAsync(stoppingToken);
+
+                    foreach (var r in reminders)
                     {
-                        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-                        var now = DateTime.UtcNow;
+                        // Отправляем строго 1 раз для конкретного TargetTime (без тройного дубля)
+                        if (_sentTracker.TryGetValue(r.Id, out var alreadySentFor) && alreadySentFor == r.TargetTime)
+                            continue;
 
-                        // Ищем напоминания, которые наступили "только что" (в пределах последней минуты)
-                        // Чтобы не спамить, можно добавить флаг в БД, но пока делаем по времени
-                        var reminders = await db.Reminders
-                            .AsNoTracking() // Важно для перформанса
-                            .Where(r => r.TargetTime <= now && r.TargetTime > now.AddSeconds(-30))
-                            .ToListAsync(stoppingToken);
+                        _sentTracker[r.Id] = r.TargetTime;
 
-                        foreach (var r in reminders)
+                        await _hub.Clients.Group(r.DashboardId.ToString())
+                            .SendAsync("ReceiveReminder", new
+                            {
+                                id = r.Id,
+                                message = r.Message,
+                                isRecurring = r.RecurrenceType != "None"
+                            }, stoppingToken);
+                    }
+
+                    // Очищаем устаревшие записи трекера
+                    foreach (var kv in _sentTracker)
+                    {
+                        if (kv.Value < now.AddMinutes(-5))
                         {
-                            // Пушим уведомление в группу конкретного дашборда
-                            await _hub.Clients.Group(r.DashboardId.ToString())
-                                .SendAsync("ReceiveReminder", new
-                                {
-                                    id = r.Id,
-                                    message = r.Message,
-                                    isRecurring = r.RecurrenceType != "None"
-                                }, stoppingToken);
+                            _sentTracker.TryRemove(kv.Key, out _);
                         }
-
-                        // Обработка повторяющихся задач (Recurrence) - это лучше делать отдельным воркером,
-                        // который меняет TargetTime в базе. Для краткости пока опустим, 
-                        // фронт и так умеет делать "Acknowledge", который двигает время.
                     }
                 }
                 catch (Exception ex)
@@ -56,7 +65,6 @@ namespace DashboardApi.Services
                     Console.WriteLine($"[BG Service Error] {ex.Message}");
                 }
 
-                // Ждем 10 секунд перед следующей проверкой
                 await Task.Delay(10000, stoppingToken);
             }
         }

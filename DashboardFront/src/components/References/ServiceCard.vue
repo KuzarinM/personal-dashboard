@@ -16,9 +16,11 @@ const isResourceLocal = computed(() => {
 const isUnreachable = computed(() => !props.isLocalUser && isResourceLocal.value)
 const targetUrl = computed(() => (props.isLocalUser && props.item.urlLocal) ? props.item.urlLocal : props.item.url)
 
-console.log(props.item)
 
-const isIconUrl = computed(() => !(props.item.icon &&  props.item.icon.length))
+const isIconUrl = computed(() => {
+  if (!props.item.icon) return true
+  return /^(https?:\/\/|\/|data:)/i.test(props.item.icon.trim())
+})
 const iconValue = computed(() => {
   if (props.item.icon) return props.item.icon
   try { return `https://www.google.com/s2/favicons?domain=${new URL(props.item.url).hostname}&sz=64` } catch { return '' }

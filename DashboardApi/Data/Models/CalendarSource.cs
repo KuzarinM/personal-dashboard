@@ -8,6 +8,7 @@ namespace DashboardApi.Data.Models
         public string Name { get; set; } = string.Empty;
         public string Url { get; set; } = string.Empty;
         public string Icon { get; set; } = "📅";
+        public int DaysAhead { get; set; } = 2;
         public int DashboardId { get; set; }
         [JsonIgnore]
         public Dashboard Dashboard { get; set; } = null!;

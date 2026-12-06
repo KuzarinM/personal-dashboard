@@ -65,20 +65,18 @@ namespace DashboardApi.Services
             }
 
             ReportSnapshot? baseSnapshot = null;
+            var snapshotQuery = _db.ReportSnapshots.Where(s => s.UserId == userId);
+            if (dashboardId.HasValue)
+            {
+                snapshotQuery = snapshotQuery.Where(s => s.DashboardId == dashboardId || s.DashboardId == null);
+            }
             if (since.HasValue)
             {
-                baseSnapshot = await _db.ReportSnapshots
-                    .Where(s => s.UserId == userId && s.CreatedAt <= since.Value)
-                    .OrderByDescending(s => s.CreatedAt)
-                    .FirstOrDefaultAsync();
+                snapshotQuery = snapshotQuery.Where(s => s.CreatedAt <= since.Value);
             }
-            else
-            {
-                baseSnapshot = await _db.ReportSnapshots
-                    .Where(s => s.UserId == userId)
-                    .OrderByDescending(s => s.CreatedAt)
-                    .FirstOrDefaultAsync();
-            }
+            baseSnapshot = await snapshotQuery
+                .OrderByDescending(s => s.CreatedAt)
+                .FirstOrDefaultAsync();
 
             var sb = new StringBuilder();
             sb.AppendLine($"# MORNING EXECUTIVE SUMMARY FOR USER: {user.Username.ToUpper()}");
@@ -168,6 +166,7 @@ namespace DashboardApi.Services
                 _db.ReportSnapshots.Add(new ReportSnapshot
                 {
                     UserId = userId,
+                    DashboardId = dashboardId,
                     CreatedAt = DateTime.UtcNow,
                     NotesJson = JsonConvert.SerializeObject(currentNotesState),
                     LinksJson = JsonConvert.SerializeObject(currentLinksState)

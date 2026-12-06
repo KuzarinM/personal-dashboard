@@ -1,115 +1,158 @@
 import { ref } from 'vue'
-import { HubConnectionBuilder, LogLevel } from '@microsoft/signalr'
+import { HubConnectionBuilder, HubConnectionState, LogLevel } from '@microsoft/signalr'
+import { setSignalRState, flushOutbox } from '@/composables/useOfflineSync'
 
-// Singleton состояние
 const connection = ref(null)
 const isConnected = ref(false)
 const listeners = new Map() // Map<string, Set<Function>>
+let currentDashboardId = null
+let retryTimer = null
 
 export function useSignalR() {
-    
-    const start = async (dashboardId) => {
-        if (connection.value && connection.value.state === "Connected") {
-            await stop() 
-        }
-
-        connection.value = new HubConnectionBuilder()
-            .withUrl("/api/hub/notifications", {
-                accessTokenFactory: () => localStorage.getItem('jwt_token') || ''
-            })
-            .withAutomaticReconnect([0, 2000, 10000, 30000]) // Попытки: 0с, 2с, 10с, 30с
-            .configureLogging(LogLevel.Warning)
-            .build()
-
-        // --- HANDLERS ---
-
-        connection.value.on("InvalidateData", (target) => {
-            console.log(`[SignalR] Update Signal: ${target}`)
-            triggerListeners(target)
-        })
-
-        connection.value.on("ReceiveReminder", (data) => {
-            triggerListeners('alarm', data)
-        })
-
-        // --- RECONNECTION LOGIC ---
-
-        // 1. Соединение восстановилось
-        connection.value.onreconnected(async (connectionId) => {
-            console.log(`[SignalR] Reconnected! ID: ${connectionId}`)
-            isConnected.value = true
-            
-            // А. Переподписываемся на группу дашборда (сервер мог перезагрузиться и забыть нас)
-            try { 
-                await connection.value.invoke("JoinDashboard", dashboardId.toString()) 
-            } catch (e) {
-                console.warn("[SignalR] Failed to re-join group:", e)
-            }
-
-            // Б. "Mass Refresh": Дергаем ВСЕХ слушателей
-            // Это заставит каждый активный виджет (Telegram, Monitoring, Notes)
-            // выполнить свой fetch-запрос, чтобы получить актуальные данные.
-            console.log("[SignalR] Triggering global refresh...")
-            listeners.forEach((callbacks) => {
-                callbacks.forEach(cb => cb())
-            })
-        })
-
-        // 2. В процессе переподключения (мигает желтым)
-        connection.value.onreconnecting(() => {
-            console.log("[SignalR] Connection lost. Reconnecting...")
-            isConnected.value = false
-        })
-
-        // 3. Сдался (красный статус)
-        connection.value.onclose(() => {
-            console.log("[SignalR] Connection permanently closed.")
-            isConnected.value = false
-        })
-
-        // --- START ---
-        try {
-            await connection.value.start()
-            await connection.value.invoke("JoinDashboard", dashboardId.toString())
-            isConnected.value = true
-            console.log(`[SignalR] Connected to Dash #${dashboardId}`)
-        } catch (e) {
-            console.error("[SignalR] Connection Failed:", e)
-            // Простейший ручной ретрай, если старт не удался сразу
-            setTimeout(() => start(dashboardId), 5000) 
-        }
+  const start = async (dashboardId) => {
+    const targetDashId = dashboardId?.toString()
+    if (
+      connection.value &&
+      currentDashboardId === targetDashId &&
+      (connection.value.state === HubConnectionState.Connected ||
+       connection.value.state === HubConnectionState.Connecting ||
+       connection.value.state === HubConnectionState.Reconnecting)
+    ) {
+      return
     }
 
-    const stop = async () => {
-        if (connection.value) {
-            try { await connection.value.stop() } catch {}
-            connection.value = null
-            isConnected.value = false
-        }
+    if (connection.value) {
+      await stop()
     }
 
-    // Вспомогательная функция вызова подписчиков
-    const triggerListeners = (event, data = null) => {
-        // Конкретные подписчики (например "telegram")
-        if (listeners.has(event)) {
-            listeners.get(event).forEach(cb => cb(data))
-        }
-        // Глобальные подписчики ("*")
-        if (listeners.has('*')) {
-            listeners.get('*').forEach(cb => cb(event, data))
-        }
-    }
+    clearTimeout(retryTimer)
+    currentDashboardId = targetDashId
 
-    const on = (event, callback) => {
-        if (!listeners.has(event)) listeners.set(event, new Set())
-        listeners.get(event).add(callback)
-    }
+    const hub = new HubConnectionBuilder()
+      .withUrl('/api/hub/notifications', {
+        accessTokenFactory: () => localStorage.getItem('jwt_token') || ''
+      })
+      .withAutomaticReconnect([0, 2000, 5000, 10000, 30000])
+      .configureLogging(LogLevel.Warning)
+      .build()
 
-    const off = (event, callback) => {
-        if (listeners.has(event)) {
-            listeners.get(event).delete(callback)
+    connection.value = hub
+
+    hub.on('InvalidateData', (target) => {
+      console.log(`[SignalR] Update Signal: ${target}`)
+      triggerListeners(target)
+    })
+
+    hub.on('ReceiveReminder', (data) => {
+      if (data && data.message) {
+        triggerListeners('alarm', data)
+      }
+    })
+
+    hub.onreconnecting(() => {
+      console.log('[SignalR] Connection lost. Reconnecting...')
+      isConnected.value = false
+      setSignalRState(false, true)
+    })
+
+    hub.onreconnected(async (connectionId) => {
+      console.log(`[SignalR] Reconnected! ID: ${connectionId}`)
+      isConnected.value = true
+      setSignalRState(true, true)
+
+      try {
+        await hub.invoke('JoinDashboard', targetDashId)
+      } catch (e) {
+        console.warn('[SignalR] Failed to re-join group:', e)
+      }
+
+      // Сначала сбрасываем оффлайн-очередь, затем тихо обновляем виджеты (БЕЗ 'alarm'!)
+      await flushOutbox()
+      refreshDataTargetsOnReconnect()
+    })
+
+    hub.onclose(() => {
+      console.log('[SignalR] Connection permanently closed.')
+      isConnected.value = false
+      setSignalRState(false, true)
+
+      if (currentDashboardId === targetDashId) {
+        clearTimeout(retryTimer)
+        retryTimer = setTimeout(() => {
+          if (currentDashboardId === targetDashId) {
+            start(dashboardId)
+          }
+        }, 5000)
+      }
+    })
+
+    try {
+      await hub.start()
+      await hub.invoke('JoinDashboard', targetDashId)
+      isConnected.value = true
+      setSignalRState(true, true)
+      console.log(`[SignalR] Connected to Dash #${targetDashId}`)
+      await flushOutbox()
+    } catch (e) {
+      console.error('[SignalR] Connection Failed:', e)
+      isConnected.value = false
+      setSignalRState(false, true)
+
+      clearTimeout(retryTimer)
+      retryTimer = setTimeout(() => {
+        if (currentDashboardId === targetDashId) {
+          start(dashboardId)
         }
+      }, 5000)
     }
+  }
 
-    return { start, stop, on, off, isConnected }
+  const stop = async () => {
+    clearTimeout(retryTimer)
+    currentDashboardId = null
+    if (connection.value) {
+      const old = connection.value
+      connection.value = null
+      try { await old.stop() } catch {}
+    }
+    isConnected.value = false
+    setSignalRState(false, false)
+  }
+
+  const refreshDataTargetsOnReconnect = () => {
+    // Обновляем данные виджетов и дашборда единым тихим сигналом — НЕ трогаем 'alarm' и не дублируем loadData
+    const safeTargets = [
+      'reconnect_dashboard',
+      'telegram',
+      'email',
+      'monitoring',
+      'userstatus',
+      'calendar',
+      'dnd_character',
+      'dnd_catalog'
+    ]
+    safeTargets.forEach(t => triggerListeners(t))
+  }
+
+  const triggerListeners = (event, data = null) => {
+    if (listeners.has(event)) {
+      listeners.get(event).forEach(cb => cb(data))
+    }
+    if (listeners.has('*')) {
+      listeners.get('*').forEach(cb => cb(event, data))
+    }
+  }
+
+  const on = (event, callback) => {
+    if (!listeners.has(event)) listeners.set(event, new Set())
+    listeners.get(event).add(callback)
+  }
+
+  const off = (event, callback) => {
+    if (listeners.has(event)) {
+      listeners.get(event).delete(callback)
+    }
+  }
+
+  return { start, stop, on, off, isConnected }
 }

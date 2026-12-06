@@ -26,6 +26,9 @@ namespace DashboardApi.Migrations
                     b.Property<int>("DashboardId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("DaysAhead")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Icon")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -365,6 +368,9 @@ namespace DashboardApi.Migrations
                     b.Property<bool>("IsPinned")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("Order")
+                        .HasColumnType("INTEGER");
+
                     b.Property<Guid?>("PublicId")
                         .HasColumnType("TEXT");
 
@@ -381,6 +387,30 @@ namespace DashboardApi.Migrations
                     b.HasIndex("DashboardId");
 
                     b.ToTable("Notes");
+                });
+
+            modelBuilder.Entity("DashboardApi.Data.Models.Pop3SeenMessage", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("DashboardId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("MessageUid")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("SeenAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DashboardId", "MessageUid")
+                        .IsUnique();
+
+                    b.ToTable("Pop3SeenMessages");
                 });
 
             modelBuilder.Entity("DashboardApi.Data.Models.Reminder", b =>
@@ -421,6 +451,9 @@ namespace DashboardApi.Migrations
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT");
+
+                    b.Property<int?>("DashboardId")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("LinksJson")
                         .IsRequired()
@@ -708,6 +741,17 @@ namespace DashboardApi.Migrations
                 {
                     b.HasOne("DashboardApi.Data.Models.Dashboard", "Dashboard")
                         .WithMany("Notes")
+                        .HasForeignKey("DashboardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Dashboard");
+                });
+
+            modelBuilder.Entity("DashboardApi.Data.Models.Pop3SeenMessage", b =>
+                {
+                    b.HasOne("DashboardApi.Data.Models.Dashboard", "Dashboard")
+                        .WithMany()
                         .HasForeignKey("DashboardId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();

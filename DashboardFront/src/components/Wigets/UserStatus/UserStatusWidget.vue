@@ -23,7 +23,7 @@ if (statuses.value.length === 0) loading.value = true
     try {
         let extraUsers = []
         try {
-            const conf = await request(`/users/status/settings/${props.dashboardId}`)
+            const conf = await request(`/users/status/settings/${props.dashboardId}`, { skipAuthRedirect: true })
             // FIX: Читаем и с маленькой, и с большой буквы
             extraUsers = conf.extraUsers || conf.ExtraUsers || [] 
         } catch(e) {}
@@ -31,10 +31,11 @@ if (statuses.value.length === 0) loading.value = true
         const allUsers = [...new Set([...props.teamMembers, ...extraUsers])]
         
         if (allUsers.length > 0) {
-            statuses.value = await request('/users/status/batch', {
+            statuses.value = await request(`/users/status/batch?dashboardId=${props.dashboardId}`, {
                 method: 'POST',
-                body: JSON.stringify(allUsers)
-            })
+                body: JSON.stringify(allUsers),
+                skipAuthRedirect: true
+                })
         } else {
             statuses.value = []
         }

@@ -1,10 +1,13 @@
-﻿using DashboardApi.Data;
+﻿
+using DashboardApi.Data;
 using DashboardApi.Data.Models;
 using DashboardApi.DTOs.Email;
 using DashboardApi.DTOs.Integrations;
+using DashboardApi.Hubs;
 using DashboardApi.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Newtonsoft.Json;
 
@@ -17,19 +20,52 @@ namespace DashboardApi.Controllers
         private readonly AppDbContext _db;
         private readonly TelegramService _tgService;
         private readonly EmailService _emailService;
-        public IntegrationsController(AppDbContext db, TelegramService tgService, EmailService emailService)
+        private readonly IHubContext<NotificationHub> _hub;
+
+        public IntegrationsController(
+            AppDbContext db,
+            TelegramService tgService,
+            EmailService emailService,
+            IHubContext<NotificationHub> hub)
         {
             _db = db;
             _tgService = tgService;
             _emailService = emailService;
+            _hub = hub;
         }
 
-        private int GetUserId() => int.Parse(User.FindFirst("id")?.Value ?? "0");
+        private int GetUserId()
+        {
+            var claim = User.FindFirst("id");
+            return claim != null && int.TryParse(claim.Value, out var id) ? id : 0;
+        }
 
-        // DTO для входа
+        private async Task<bool> CanRead(int dashboardId)
+        {
+            var dash = await _db.Dashboards.AsNoTracking().FirstOrDefaultAsync(d => d.Id == dashboardId);
+            if (dash == null) return false;
+            if (dash.IsPublic) return true;
+            var uid = GetUserId();
+            if (uid == 0) return false;
+            if (dash.UserId == uid) return true;
+            return await _db.DashboardAccesses.AnyAsync(a => a.DashboardId == dashboardId && a.UserId == uid);
+        }
+
+        private async Task<bool> CanEdit(int dashboardId)
+        {
+            var uid = GetUserId();
+            if (uid == 0) return false;
+            var dash = await _db.Dashboards.AsNoTracking().FirstOrDefaultAsync(d => d.Id == dashboardId);
+            if (dash == null) return false;
+            if (dash.UserId == uid) return true;
+            var access = await _db.DashboardAccesses.AsNoTracking()
+                .FirstOrDefaultAsync(a => a.DashboardId == dashboardId && a.UserId == uid);
+            return access != null && access.Role == "Editor";
+        }
+
+        // --- TELEGRAM ---
         public record TgLoginDto(string Phone, string? Code, string? Password);
 
-        // STEP 1: Отправить код
         [HttpPost("{dashboardId}/telegram/login-start")]
         [Authorize]
         public async Task<IActionResult> StartLogin(int dashboardId, [FromBody] TgLoginDto dto)
@@ -39,7 +75,6 @@ namespace DashboardApi.Controllers
 
             try
             {
-                // Это запустит процесс и отправит код в Телеграм
                 var status = await _tgService.StartAuthAsync(dashboardId, dto.Phone);
                 return Ok(new { status });
             }
@@ -49,7 +84,6 @@ namespace DashboardApi.Controllers
             }
         }
 
-        // STEP 2: Ввести код (и пароль, если нужен)
         [HttpPost("{dashboardId}/telegram/login-complete")]
         [Authorize]
         public async Task<IActionResult> CompleteLogin(int dashboardId, [FromBody] TgLoginDto dto)
@@ -60,12 +94,9 @@ namespace DashboardApi.Controllers
             try
             {
                 if (string.IsNullOrEmpty(dto.Code)) return BadRequest("Code required");
-
                 var status = await _tgService.CompleteAuthAsync(dashboardId, dto.Code, dto.Password);
 
                 if (status == "SUCCESS") return Ok(new { success = true });
-
-                // Если вернулось что-то другое (например "password_needed")
                 return Ok(new { status, needsPassword = true });
             }
             catch (Exception ex)
@@ -74,35 +105,89 @@ namespace DashboardApi.Controllers
             }
         }
 
+        [HttpGet("{dashboardId}/telegram/settings")]
+        [Authorize]
+        public async Task<IActionResult> GetTelegramSettings(int dashboardId)
+        {
+            var dash = await _db.Dashboards.AsNoTracking().FirstOrDefaultAsync(d => d.Id == dashboardId);
+            if (dash == null) return NotFound();
+            if (dash.UserId != GetUserId()) return Forbid();
+
+            var integration = await _db.Integrations.AsNoTracking()
+                .FirstOrDefaultAsync(i => i.DashboardId == dashboardId && i.Type == "Telegram");
+
+            var config = TelegramService.ParseConfig(integration?.ConfigJson);
+            var recentChats = _tgService.GetRecentChatNames(dashboardId);
+
+            return Ok(new TelegramSettingsDto
+            {
+                IsConfigured = !string.IsNullOrEmpty(config.Session),
+                Aliases = config.Aliases ?? new List<TelegramChatAliasDto>(),
+                RecentChats = recentChats
+            });
+        }
+
+        [HttpPut("{dashboardId}/telegram/settings")]
+        [Authorize]
+        public async Task<IActionResult> SaveTelegramSettings(int dashboardId, [FromBody] UpdateTelegramSettingsDto dto)
+        {
+            var dash = await _db.Dashboards.FirstOrDefaultAsync(d => d.Id == dashboardId && d.UserId == GetUserId());
+            if (dash == null) return Forbid();
+
+            var integration = await _db.Integrations.FirstOrDefaultAsync(i => i.DashboardId == dashboardId && i.Type == "Telegram");
+            if (integration == null)
+            {
+                integration = new Integration { DashboardId = dashboardId, Type = "Telegram" };
+                _db.Integrations.Add(integration);
+            }
+
+            var config = TelegramService.ParseConfig(integration.ConfigJson);
+            config.Aliases = (dto.Aliases ?? new List<TelegramChatAliasDto>())
+                .Where(a => !string.IsNullOrWhiteSpace(a.OriginalName))
+                .Select(a => new TelegramChatAliasDto
+                {
+                    OriginalName = a.OriginalName.Trim(),
+                    AliasName = a.AliasName?.Trim() ?? string.Empty,
+                    HideText = a.HideText
+                })
+                .ToList();
+
+            integration.ConfigJson = JsonConvert.SerializeObject(config);
+            await _db.SaveChangesAsync();
+
+            await _hub.Clients.Group(dashboardId.ToString()).SendAsync("InvalidateData", "telegram");
+            return Ok(new { success = true });
+        }
+
         [HttpGet("{dashboardId}/telegram/messages")]
         public async Task<IActionResult> GetTgMessages(int dashboardId)
         {
-            // Просто проверяем, есть ли запись в БД (флаг включения)
+            if (!await CanRead(dashboardId))
+                return GetUserId() == 0 ? Unauthorized() : Forbid();
+
             var integration = await _db.Integrations
                 .AsNoTracking()
                 .FirstOrDefaultAsync(i => i.DashboardId == dashboardId && i.Type == "Telegram");
 
             if (integration == null) return Ok(new { notConfigured = true });
 
-            // ВАЖНО: Мы больше не передаем session string, сервис сам берет файл
             var result = await _tgService.GetUnreadMessagesAsync(dashboardId);
             return Ok(result);
         }
 
         // --- CRYPTO ---
-
         [HttpGet("{dashboardId}/crypto/settings")]
         public async Task<IActionResult> GetCryptoSettings(int dashboardId)
         {
+            if (!await CanRead(dashboardId))
+                return GetUserId() == 0 ? Unauthorized() : Forbid();
+
             var integration = await _db.Integrations
                 .AsNoTracking()
                 .FirstOrDefaultAsync(i => i.DashboardId == dashboardId && i.Type == "Crypto");
 
             if (integration == null || string.IsNullOrEmpty(integration.ConfigJson))
-            {
-                // Дефолтные настройки, если ничего не сохраняли
                 return Ok(new CryptoConfigDto(new List<string> { "bitcoin", "ethereum", "the-open-network" }));
-            }
 
             try
             {
@@ -131,24 +216,22 @@ namespace DashboardApi.Controllers
 
             integration.ConfigJson = JsonConvert.SerializeObject(dto);
             await _db.SaveChangesAsync();
-
             return Ok(new { success = true });
         }
 
-    // --- FIAT (FOREX) ---
-
-    [HttpGet("{dashboardId}/fiat/settings")]
+        // --- FIAT (FOREX) ---
+        [HttpGet("{dashboardId}/fiat/settings")]
         public async Task<IActionResult> GetFiatSettings(int dashboardId)
         {
+            if (!await CanRead(dashboardId))
+                return GetUserId() == 0 ? Unauthorized() : Forbid();
+
             var integration = await _db.Integrations
                 .AsNoTracking()
                 .FirstOrDefaultAsync(i => i.DashboardId == dashboardId && i.Type == "Fiat");
 
             if (integration == null || string.IsNullOrEmpty(integration.ConfigJson))
-            {
-                // Дефолт: База USD, следим за EUR и RUB
                 return Ok(new FiatConfigDto("USD", new List<string> { "EUR", "RUB" }));
-            }
 
             try
             {
@@ -177,21 +260,79 @@ namespace DashboardApi.Controllers
 
             integration.ConfigJson = JsonConvert.SerializeObject(dto);
             await _db.SaveChangesAsync();
-
             return Ok(new { success = true });
         }
-        // --- EMAIL ---
 
+        // --- EMAIL ---
         [HttpGet("{dashboardId}/email/settings")]
+        [Authorize]
         public async Task<IActionResult> GetEmailSettings(int dashboardId)
         {
+            var dash = await _db.Dashboards.AsNoTracking().FirstOrDefaultAsync(d => d.Id == dashboardId);
+            if (dash == null) return NotFound();
+            if (dash.UserId != GetUserId()) return Forbid();
+
             var integration = await _db.Integrations.AsNoTracking()
                 .FirstOrDefaultAsync(i => i.DashboardId == dashboardId && i.Type == "Email");
 
             if (integration == null || string.IsNullOrEmpty(integration.ConfigJson))
-                return Ok(new EmailConfigDto("", 993, true, "", ""));
+            {
+                return Ok(new EmailSettingsViewDto(
+                    Host: "",
+                    Port: 993,
+                    UseSsl: true,
+                    Username: "",
+                    HasPassword: false,
+                    Protocol: "IMAP",
+                    Mailbox: "INBOX",
+                    AllowSelfSigned: false,
+                    ExcludeSenderRegex: "",
+                    ExcludeSubjectRegex: "",
+                    LinkTemplate: "",
+                    Pop3FetchLimit: 15,
+                    Pop3SeenRetentionDays: 30
+                ));
+            }
 
-            return Ok(JsonConvert.DeserializeObject<EmailConfigDto>(integration.ConfigJson));
+            var cfg = JsonConvert.DeserializeObject<EmailConfigDto>(integration.ConfigJson) ?? new EmailConfigDto();
+
+            // Никогда не возвращаем пароль в открытом виде
+            return Ok(new EmailSettingsViewDto(
+                Host: cfg.Host ?? "",
+                Port: cfg.Port > 0 ? cfg.Port : 993,
+                UseSsl: cfg.UseSsl,
+                Username: cfg.Username ?? "",
+                HasPassword: !string.IsNullOrEmpty(cfg.Password),
+                Protocol: string.IsNullOrWhiteSpace(cfg.Protocol) ? "IMAP" : cfg.Protocol,
+                Mailbox: string.IsNullOrWhiteSpace(cfg.Mailbox) ? "INBOX" : cfg.Mailbox,
+                AllowSelfSigned: cfg.AllowSelfSigned,
+                ExcludeSenderRegex: cfg.ExcludeSenderRegex ?? "",
+                ExcludeSubjectRegex: cfg.ExcludeSubjectRegex ?? "",
+                LinkTemplate: cfg.LinkTemplate ?? "",
+                Pop3FetchLimit: cfg.Pop3FetchLimit > 0 ? cfg.Pop3FetchLimit : 15,
+                Pop3SeenRetentionDays: cfg.Pop3SeenRetentionDays > 0 ? cfg.Pop3SeenRetentionDays : 30
+            ));
+        }
+
+        [HttpGet("{dashboardId}/email/client-info")]
+        public async Task<IActionResult> GetEmailClientInfo(int dashboardId)
+        {
+            if (!await CanRead(dashboardId))
+                return GetUserId() == 0 ? Unauthorized() : Forbid();
+
+            var integration = await _db.Integrations.AsNoTracking()
+                .FirstOrDefaultAsync(i => i.DashboardId == dashboardId && i.Type == "Email");
+
+            if (integration == null || string.IsNullOrEmpty(integration.ConfigJson))
+                return Ok(new { host = "", protocol = "IMAP", linkTemplate = "" });
+
+            var cfg = JsonConvert.DeserializeObject<EmailConfigDto>(integration.ConfigJson) ?? new EmailConfigDto();
+            return Ok(new
+            {
+                host = cfg.Host ?? "",
+                protocol = string.IsNullOrWhiteSpace(cfg.Protocol) ? "IMAP" : cfg.Protocol,
+                linkTemplate = cfg.LinkTemplate ?? ""
+            });
         }
 
         [HttpPut("{dashboardId}/email/settings")]
@@ -202,74 +343,100 @@ namespace DashboardApi.Controllers
             if (dash == null) return Forbid();
 
             var integration = await _db.Integrations.FirstOrDefaultAsync(i => i.DashboardId == dashboardId && i.Type == "Email");
+            string existingPassword = "";
+
             if (integration == null)
             {
                 integration = new Integration { DashboardId = dashboardId, Type = "Email" };
                 _db.Integrations.Add(integration);
             }
+            else if (!string.IsNullOrEmpty(integration.ConfigJson))
+            {
+                try
+                {
+                    var oldCfg = JsonConvert.DeserializeObject<EmailConfigDto>(integration.ConfigJson);
+                    existingPassword = oldCfg?.Password ?? "";
+                }
+                catch { }
+            }
 
-            integration.ConfigJson = JsonConvert.SerializeObject(dto);
+            // Если новый пароль не передан (оставлен пустым в UI) — сохраняем старый
+            var finalDto = dto with
+            {
+                Password = string.IsNullOrEmpty(dto.Password) ? existingPassword : dto.Password,
+                Protocol = string.IsNullOrWhiteSpace(dto.Protocol) ? "IMAP" : dto.Protocol.ToUpperInvariant(),
+                Mailbox = string.IsNullOrWhiteSpace(dto.Mailbox) ? "INBOX" : dto.Mailbox,
+                Pop3FetchLimit = dto.Pop3FetchLimit > 0 ? dto.Pop3FetchLimit : 15,
+                Pop3SeenRetentionDays = dto.Pop3SeenRetentionDays > 0 ? dto.Pop3SeenRetentionDays : 30
+            };
+
+            integration.ConfigJson = JsonConvert.SerializeObject(finalDto);
             await _db.SaveChangesAsync();
+
+            await _hub.Clients.Group(dashboardId.ToString()).SendAsync("InvalidateData", "email");
             return Ok(new { success = true });
         }
 
         [HttpGet("{dashboardId}/email/messages")]
         public async Task<IActionResult> GetEmails(int dashboardId)
         {
-            // Этот метод может быть медленным (IMAP connect), но для виджета это ок
+            if (!await CanRead(dashboardId))
+                return GetUserId() == 0 ? Unauthorized() : Forbid();
+
             var result = await _emailService.GetUnreadEmailsAsync(dashboardId);
             return Ok(result);
         }
 
-        // --- WEB SCRAPER ---
+        [HttpPost("{dashboardId}/email/seen")]
+        [Authorize]
+        public async Task<IActionResult> MarkEmailSeen(int dashboardId, [FromBody] MarkEmailSeenDto dto)
+        {
+            if (!await CanEdit(dashboardId)) return Forbid();
+            if (string.IsNullOrWhiteSpace(dto.Uid)) return BadRequest("Uid required");
 
+            await _emailService.MarkPop3SeenAsync(dashboardId, dto.Uid);
+            await _hub.Clients.Group(dashboardId.ToString()).SendAsync("InvalidateData", "email");
+            return Ok(new { success = true });
+        }
+
+        // --- WEB SCRAPER ---
         [HttpGet("{dashboardId}/webscraper/settings")]
         [Authorize]
         public async Task<IActionResult> GetWebScraperSettings(int dashboardId)
         {
+            if (!await CanRead(dashboardId)) return Forbid();
+
             var integration = await _db.Integrations
                 .AsNoTracking()
                 .FirstOrDefaultAsync(i => i.DashboardId == dashboardId && i.Type == "WebScraper");
 
             if (integration == null || string.IsNullOrEmpty(integration.ConfigJson))
-            {
-                // Возвращаем пустую конфигурацию по умолчанию
-                return Ok(new DashboardApi.DTOs.Integrations.WebScraperConfigDto());
-            }
+                return Ok(new WebScraperConfigDto());
 
             return Content(integration.ConfigJson, "application/json");
         }
 
         [HttpPut("{dashboardId}/webscraper/settings")]
         [Authorize]
-        public async Task<IActionResult> SaveWebScraperSettings(int dashboardId, [FromBody] DashboardApi.DTOs.Integrations.WebScraperConfigDto dto)
+        public async Task<IActionResult> SaveWebScraperSettings(int dashboardId, [FromBody] WebScraperConfigDto dto)
         {
             var dash = await _db.Dashboards
                 .FirstOrDefaultAsync(d => d.Id == dashboardId && d.UserId == GetUserId());
 
-            if (dash == null)
-            {
-                return Forbid();
-            }
+            if (dash == null) return Forbid();
 
             var integration = await _db.Integrations
                 .FirstOrDefaultAsync(i => i.DashboardId == dashboardId && i.Type == "WebScraper");
 
             if (integration == null)
             {
-                integration = new Integration
-                {
-                    DashboardId = dashboardId,
-                    Type = "WebScraper"
-                };
+                integration = new Integration { DashboardId = dashboardId, Type = "WebScraper" };
                 _db.Integrations.Add(integration);
             }
 
             integration.ConfigJson = JsonConvert.SerializeObject(dto);
             await _db.SaveChangesAsync();
-
             return Ok(new { success = true });
         }
     }
-
 }

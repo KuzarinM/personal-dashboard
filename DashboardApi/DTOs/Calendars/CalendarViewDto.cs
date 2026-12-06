@@ -3,6 +3,7 @@
     public record CalendarViewDto(
         string Url,
         string Name,
-        string Icon
+        string Icon,
+        int DaysAhead = 2
     );
 }

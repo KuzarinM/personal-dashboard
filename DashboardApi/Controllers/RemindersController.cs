@@ -1,4 +1,5 @@
-﻿using DashboardApi.Data;
+﻿
+using DashboardApi.Data;
 using DashboardApi.Data.Models;
 using DashboardApi.DTOs.Reminder;
 using Microsoft.AspNetCore.Authorization;
@@ -15,15 +16,39 @@ namespace DashboardApi.Controllers
         private readonly AppDbContext _db;
 
         public RemindersController(AppDbContext db) => _db = db;
-        private int GetUserId() => int.Parse(User.FindFirst("id")?.Value ?? "0");
+
+        private int GetUserId()
+        {
+            var claim = User.FindFirst("id");
+            return claim != null && int.TryParse(claim.Value, out var id) ? id : 0;
+        }
+
+        private async Task<bool> CanEdit(int dashboardId)
+        {
+            var uid = GetUserId();
+            if (uid == 0) return false;
+            var dash = await _db.Dashboards.AsNoTracking().FirstOrDefaultAsync(d => d.Id == dashboardId);
+            if (dash == null) return false;
+            if (dash.UserId == uid) return true;
+            var access = await _db.DashboardAccesses.AsNoTracking()
+                .FirstOrDefaultAsync(a => a.DashboardId == dashboardId && a.UserId == uid);
+            return access != null && access.Role == "Editor";
+        }
 
         [HttpGet("{dashboardId}")]
+        [AllowAnonymous]
         public async Task<IActionResult> GetList(int dashboardId)
         {
-            // Проверка доступа (чтение)
             var dash = await _db.Dashboards.AsNoTracking().FirstOrDefaultAsync(d => d.Id == dashboardId);
             if (dash == null) return NotFound();
-            if (!dash.IsPublic && dash.UserId != GetUserId()) return Forbid();
+
+            var uid = GetUserId();
+            if (!dash.IsPublic && dash.UserId != uid)
+            {
+                if (uid == 0) return Unauthorized();
+                var hasAccess = await _db.DashboardAccesses.AnyAsync(a => a.DashboardId == dashboardId && a.UserId == uid);
+                if (!hasAccess) return Forbid();
+            }
 
             var list = await _db.Reminders
                 .Where(r => r.DashboardId == dashboardId)
@@ -37,17 +62,14 @@ namespace DashboardApi.Controllers
         [HttpPost("{dashboardId}")]
         public async Task<IActionResult> Create(int dashboardId, [FromBody] CreateReminderDto dto)
         {
-            var dash = await _db.Dashboards.FirstOrDefaultAsync(d => d.Id == dashboardId && d.UserId == GetUserId());
-            if (dash == null) return Forbid();
+            if (!await CanEdit(dashboardId)) return Forbid();
 
             var rem = new Reminder
             {
                 DashboardId = dashboardId,
                 Message = dto.Message,
                 TargetTime = dto.TargetTime.ToUniversalTime(),
-
-                // ВАЖНО: Маппинг новых полей
-                RecurrenceType = dto.RecurrenceType ?? "None", // Дефолт если null
+                RecurrenceType = dto.RecurrenceType ?? "None",
                 RecurrenceIntervalMin = dto.RecurrenceIntervalMin
             };
 
@@ -60,38 +82,33 @@ namespace DashboardApi.Controllers
         [HttpPost("{id}/ack")]
         public async Task<IActionResult> Acknowledge(int id)
         {
-            var rem = await _db.Reminders.Include(r => r.Dashboard).FirstOrDefaultAsync(r => r.Id == id);
+            var rem = await _db.Reminders.FirstOrDefaultAsync(r => r.Id == id);
             if (rem == null) return NotFound();
-            if (rem.Dashboard.UserId != GetUserId()) return Forbid();
+            if (!await CanEdit(rem.DashboardId)) return Forbid();
 
             if (rem.RecurrenceType == "None")
             {
-                // Одноразовое - удаляем
                 _db.Reminders.Remove(rem);
             }
             else if (rem.RecurrenceType == "Daily")
             {
-                // Ежедневное - переносим на завтра
-                // Добавляем 1 день к текущему таргету
                 rem.TargetTime = rem.TargetTime.AddDays(1);
             }
             else if (rem.RecurrenceType == "Interval")
             {
-                // Интервальное - добавляем N минут к "сейчас" (или к таргету, если хотим строгости)
-                // Лучше к DateTime.UtcNow, чтобы не накапливать просрочку, если сервер лежал
-                rem.TargetTime = DateTime.UtcNow.AddMinutes(rem.RecurrenceIntervalMin);
+                rem.TargetTime = DateTime.UtcNow.AddMinutes(Math.Max(1, rem.RecurrenceIntervalMin));
             }
 
             await _db.SaveChangesAsync();
-            return Ok();
+            return Ok(new { targetTime = rem.TargetTime });
         }
 
         [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(int id)
         {
-            var rem = await _db.Reminders.Include(r => r.Dashboard).FirstOrDefaultAsync(r => r.Id == id);
+            var rem = await _db.Reminders.FirstOrDefaultAsync(r => r.Id == id);
             if (rem == null) return NotFound();
-            if (rem.Dashboard.UserId != GetUserId()) return Forbid();
+            if (!await CanEdit(rem.DashboardId)) return Forbid();
 
             _db.Reminders.Remove(rem);
             await _db.SaveChangesAsync();

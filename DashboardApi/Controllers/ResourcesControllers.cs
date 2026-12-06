@@ -48,7 +48,8 @@ namespace DashboardApi.Controllers
                     DashboardId = dashboardId,
                     Name = cal.Name,
                     Url = cal.Url,
-                    Icon = cal.Icon
+                    Icon = cal.Icon,
+                    DaysAhead = cal.DaysAhead < 0 ? 0 : cal.DaysAhead
                 });
             }
 

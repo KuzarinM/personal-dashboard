@@ -1,6 +1,7 @@
-﻿using DashboardApi.Data;
+﻿
+using DashboardApi.Data;
 using DashboardApi.Data.Models;
-using DashboardApi.DTOs.Nodes; // Убедись, что NoteDto доступен
+using DashboardApi.DTOs.Nodes;
 using DashboardApi.Hubs;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -16,55 +17,63 @@ namespace DashboardApi.Controllers
     {
         private readonly AppDbContext _db;
         private readonly IHubContext<NotificationHub> _hub;
+
         public NotesController(AppDbContext db, IHubContext<NotificationHub> hub)
         {
             _db = db;
             _hub = hub;
         }
 
-        private int GetUserId() => int.Parse(User.FindFirst("id")?.Value ?? "0");
+        private int GetUserId()
+        {
+            var claim = User.FindFirst("id");
+            return claim != null && int.TryParse(claim.Value, out var id) ? id : 0;
+        }
 
-        // Helper: Проверка прав (Владелец или Редактор)
         private async Task<bool> CanEdit(int dashboardId)
         {
             var uid = GetUserId();
+            if (uid == 0) return false;
             var dash = await _db.Dashboards.AsNoTracking().FirstOrDefaultAsync(d => d.Id == dashboardId);
             if (dash == null) return false;
-            if (dash.UserId == uid) return true; // Owner
+            if (dash.UserId == uid) return true;
 
             var access = await _db.DashboardAccesses
                 .AsNoTracking()
                 .FirstOrDefaultAsync(a => a.DashboardId == dashboardId && a.UserId == uid);
+
             return access != null && access.Role == "Editor";
         }
 
         public record CreateNoteDto(int DashboardId, string Title, string Type);
-        public record UpdateNoteDto(string? Title, string? Content, bool? IsPinned, bool? IsArchived, string? Type);
+        public record UpdateNoteDto(string? Title, string? Content, bool? IsPinned, bool? IsArchived, string? Type, int? Order);
+        public record ReorderNotesDto(int DashboardId, List<int> NoteIds);
 
-        // GET: api/notes/archive/{dashboardId} (НОВЫЙ МЕТОД)
         [HttpGet("archive/{dashboardId}")]
         public async Task<IActionResult> GetArchived(int dashboardId)
         {
-            // Архив видят только те, кто имеет доступ к дашборду.
-            // Можно использовать CanEdit, а можно разрешить и Viewer-ам (зависит от логики).
-            // Допустим, архив приватный, только для редакторов:
             if (!await CanEdit(dashboardId)) return Forbid();
 
             var notes = await _db.Notes
                 .AsNoTracking()
                 .Where(n => n.DashboardId == dashboardId && n.IsArchived)
                 .OrderByDescending(n => n.Id)
-                .Select(n => new NoteDto(n.Id, n.Title, n.Content, n.IsArchived, n.IsPinned, n.Type, n.PublicId))
+                .Select(n => new NoteDto(n.Id, n.Title, n.Content, n.IsArchived, n.IsPinned, n.Type, n.PublicId, n.Order))
                 .ToListAsync();
 
             return Ok(notes);
         }
 
-        // POST: api/notes
         [HttpPost]
         public async Task<IActionResult> Create([FromBody] CreateNoteDto dto)
         {
             if (!await CanEdit(dto.DashboardId)) return Forbid();
+
+            // Новая заметка ставится в начало незакреплённых (слева) — как и раньше
+            var minOrder = await _db.Notes
+                .Where(n => n.DashboardId == dto.DashboardId && !n.IsArchived && !n.IsPinned)
+                .Select(n => (int?)n.Order)
+                .MinAsync() ?? 0;
 
             var note = new Note
             {
@@ -73,25 +82,44 @@ namespace DashboardApi.Controllers
                 Type = dto.Type ?? "Text",
                 Content = "",
                 IsPinned = false,
-                IsArchived = false
+                IsArchived = false,
+                Order = minOrder - 1
             };
 
             _db.Notes.Add(note);
             await _db.SaveChangesAsync();
 
             await _hub.Clients.Group(dto.DashboardId.ToString()).SendAsync("InvalidateData", "notes");
-
-            // Возвращаем DTO
-            return Ok(new NoteDto(note.Id, note.Title, note.Content, note.IsArchived, note.IsPinned, note.Type, null));
+            return Ok(new NoteDto(note.Id, note.Title, note.Content, note.IsArchived, note.IsPinned, note.Type, null, note.Order));
         }
 
-        // PATCH: api/notes/{id}
+        [HttpPut("reorder")]
+        public async Task<IActionResult> Reorder([FromBody] ReorderNotesDto dto)
+        {
+            if (!await CanEdit(dto.DashboardId)) return Forbid();
+            if (dto.NoteIds == null || !dto.NoteIds.Any()) return Ok(new { success = true });
+
+            var notes = await _db.Notes
+                .Where(n => n.DashboardId == dto.DashboardId && !n.IsArchived)
+                .ToListAsync();
+
+            for (int i = 0; i < dto.NoteIds.Count; i++)
+            {
+                var note = notes.FirstOrDefault(n => n.Id == dto.NoteIds[i]);
+                if (note != null) note.Order = i;
+            }
+
+            await _db.SaveChangesAsync();
+            await _hub.Clients.Group(dto.DashboardId.ToString()).SendAsync("InvalidateData", "notes");
+
+            return Ok(new { success = true });
+        }
+
         [HttpPatch("{id}")]
         public async Task<IActionResult> Update(int id, [FromBody] UpdateNoteDto dto)
         {
             var note = await _db.Notes.FindAsync(id);
             if (note == null) return NotFound();
-
             if (!await CanEdit(note.DashboardId)) return Forbid();
 
             if (dto.Title != null) note.Title = dto.Title;
@@ -99,28 +127,24 @@ namespace DashboardApi.Controllers
             if (dto.IsPinned.HasValue) note.IsPinned = dto.IsPinned.Value;
             if (dto.IsArchived.HasValue) note.IsArchived = dto.IsArchived.Value;
             if (dto.Type != null) note.Type = dto.Type;
+            if (dto.Order.HasValue) note.Order = dto.Order.Value;
 
             await _db.SaveChangesAsync();
-
             await _hub.Clients.Group(note.DashboardId.ToString()).SendAsync("InvalidateData", "notes");
-
             return Ok(new { success = true });
         }
 
-        // DELETE: api/notes/{id}
         [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(int id)
         {
             var note = await _db.Notes.FindAsync(id);
             if (note == null) return NotFound();
-
             if (!await CanEdit(note.DashboardId)) return Forbid();
 
             _db.Notes.Remove(note);
             await _db.SaveChangesAsync();
 
             await _hub.Clients.Group(note.DashboardId.ToString()).SendAsync("InvalidateData", "notes");
-
             return Ok(new { success = true });
         }
     }

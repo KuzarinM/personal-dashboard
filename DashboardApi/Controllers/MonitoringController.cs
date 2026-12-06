@@ -1,4 +1,5 @@
-﻿using DashboardApi.Data;
+﻿
+using DashboardApi.Data;
 using DashboardApi.Data.Models;
 using DashboardApi.Hubs;
 using Microsoft.AspNetCore.Authorization;
@@ -25,27 +26,36 @@ namespace DashboardApi.Controllers
             _hub = hub;
         }
 
-        private int GetUserId() => int.Parse(User.FindFirst("id")?.Value ?? "0");
+        private int GetUserId()
+        {
+            var claim = User.FindFirst("id");
+            return claim != null && int.TryParse(claim.Value, out var id) ? id : 0;
+        }
 
         private async Task<bool> CanEdit(int dashboardId)
         {
             var uid = GetUserId();
+            if (uid == 0) return false;
             var dash = await _db.Dashboards.AsNoTracking().FirstOrDefaultAsync(d => d.Id == dashboardId);
             if (dash == null) return false;
             if (dash.UserId == uid) return true;
-            var access = await _db.DashboardAccesses.AsNoTracking().FirstOrDefaultAsync(a => a.DashboardId == dashboardId && a.UserId == uid);
+            var access = await _db.DashboardAccesses.AsNoTracking()
+                .FirstOrDefaultAsync(a => a.DashboardId == dashboardId && a.UserId == uid);
             return access != null && access.Role == "Editor";
         }
 
-        // GET: Получить список
         [HttpGet("{dashboardId}")]
+        [AllowAnonymous]
         public async Task<IActionResult> GetList(int dashboardId)
         {
             var dash = await _db.Dashboards.AsNoTracking().FirstOrDefaultAsync(d => d.Id == dashboardId);
             if (dash == null) return NotFound();
-            if (!dash.IsPublic && dash.UserId != GetUserId())
+
+            var uid = GetUserId();
+            if (!dash.IsPublic && dash.UserId != uid)
             {
-                var hasAccess = await _db.DashboardAccesses.AnyAsync(a => a.DashboardId == dashboardId && a.UserId == GetUserId());
+                if (uid == 0) return Unauthorized();
+                var hasAccess = await _db.DashboardAccesses.AnyAsync(a => a.DashboardId == dashboardId && a.UserId == uid);
                 if (!hasAccess) return Forbid();
             }
 
@@ -53,6 +63,7 @@ namespace DashboardApi.Controllers
                 .Where(m => m.DashboardId == dashboardId)
                 .OrderBy(m => m.Name)
                 .ToListAsync();
+
             return Ok(list);
         }
 
@@ -72,11 +83,10 @@ namespace DashboardApi.Controllers
                 IntervalMin = Math.Max(10, dto.IntervalMin),
                 IsActive = true
             };
+
             _db.Monitors.Add(item);
             await _db.SaveChangesAsync();
-
             await _hub.Clients.Group(dashboardId.ToString()).SendAsync("InvalidateData", "monitoring");
-
             return Ok(item);
         }
 
@@ -92,13 +102,10 @@ namespace DashboardApi.Controllers
             item.Type = dto.Type;
             item.IntervalMin = Math.Max(10, dto.IntervalMin);
             item.IsActive = dto.IsActive;
-
-            if (item.IsActive) item.LastCheck = null; // Сброс, чтобы сервис проверил скорее
+            if (item.IsActive) item.LastCheck = null;
 
             await _db.SaveChangesAsync();
-
-            await _hub.Clients.Group(id.ToString()).SendAsync("InvalidateData", "monitoring");
-
+            await _hub.Clients.Group(item.DashboardId.ToString()).SendAsync("InvalidateData", "monitoring");
             return Ok();
         }
 
@@ -109,17 +116,13 @@ namespace DashboardApi.Controllers
             if (item == null) return NotFound();
             if (!await CanEdit(item.DashboardId)) return Forbid();
 
+            var dashId = item.DashboardId;
             _db.Monitors.Remove(item);
             await _db.SaveChangesAsync();
-
-            await _hub.Clients.Group(id.ToString()).SendAsync("InvalidateData", "monitoring");
-
+            await _hub.Clients.Group(dashId.ToString()).SendAsync("InvalidateData", "monitoring");
             return Ok();
         }
 
-        // --- НОВЫЕ МЕТОДЫ ---
-
-        // 1. Включить/Выключить всё (для отпуска)
         [HttpPost("{dashboardId}/toggle-all")]
         public async Task<IActionResult> ToggleAll(int dashboardId, [FromQuery] bool active)
         {
@@ -129,31 +132,33 @@ namespace DashboardApi.Controllers
             foreach (var m in monitors)
             {
                 m.IsActive = active;
-                if (active) m.LastCheck = null; // Сброс таймера
+                if (active) m.LastCheck = null;
             }
+
             await _db.SaveChangesAsync();
+            await _hub.Clients.Group(dashboardId.ToString()).SendAsync("InvalidateData", "monitoring");
             return Ok(monitors);
         }
 
-        // 2. Принудительная проверка (Manual Scan)
         [HttpPost("{dashboardId}/force-check")]
+        [AllowAnonymous]
         public async Task<IActionResult> ForceCheck(int dashboardId)
         {
-            // Разрешаем проверку даже Viewer-у (почему нет?), но можно и CanEdit поставить
-            // Для безопасности поставим проверку доступа к дашборду
             var dash = await _db.Dashboards.AsNoTracking().FirstOrDefaultAsync(d => d.Id == dashboardId);
             if (dash == null) return NotFound();
-            if (!dash.IsPublic && dash.UserId != GetUserId())
+
+            var uid = GetUserId();
+            if (!dash.IsPublic && dash.UserId != uid)
             {
-                var hasAccess = await _db.DashboardAccesses.AnyAsync(a => a.DashboardId == dashboardId && a.UserId == GetUserId());
+                if (uid == 0) return Unauthorized();
+                var hasAccess = await _db.DashboardAccesses.AnyAsync(a => a.DashboardId == dashboardId && a.UserId == uid);
                 if (!hasAccess) return Forbid();
             }
 
             var monitors = await _db.Monitors
-                .Where(m => m.DashboardId == dashboardId && m.IsActive) // Проверяем только включенные
+                .Where(m => m.DashboardId == dashboardId && m.IsActive)
                 .ToListAsync();
 
-            // Запускаем проверки параллельно
             var tasks = monitors.Select(CheckTarget).ToList();
             await Task.WhenAll(tasks);
 
@@ -161,7 +166,6 @@ namespace DashboardApi.Controllers
             return Ok(monitors);
         }
 
-        // Логика проверки (дублирует BackgroundService, но для контроллера это норм, чтобы ответить сразу)
         private async Task CheckTarget(MonitorItem item)
         {
             item.LastCheck = DateTime.UtcNow;
@@ -179,9 +183,8 @@ namespace DashboardApi.Controllers
                 else if (item.Type == "Http")
                 {
                     var client = _httpFactory.CreateClient();
-                    client.Timeout = TimeSpan.FromSeconds(5); // Быстрый таймаут для ручного скана
+                    client.Timeout = TimeSpan.FromSeconds(5);
                     var url = item.Target.StartsWith("http") ? item.Target : "https://" + item.Target;
-
                     var sw = System.Diagnostics.Stopwatch.StartNew();
                     var response = await client.GetAsync(url);
                     sw.Stop();

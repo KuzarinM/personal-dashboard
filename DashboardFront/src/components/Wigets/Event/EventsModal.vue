@@ -42,7 +42,8 @@ watch(() => props.isOpen, (val) => {
     localCalendars.value = props.initialCalendars.map(c => ({
       name: c.name,
       url: c.url,
-      icon: c.icon || '📅'
+      icon: c.icon || '📅',
+      daysAhead: c.daysAhead !== undefined ? c.daysAhead : 2
     }))
   }
 })
@@ -85,7 +86,7 @@ const saveEvents = async () => {
 // --- ACTIONS: CALENDARS ---
 
 const addCalendar = () => {
-  localCalendars.value.push({ name: '', url: '', icon: '📅' })
+  localCalendars.value.push({ name: '', url: '', icon: '📅', daysAhead: 2 })
 }
 
 const removeCalendar = (index) => {
@@ -99,7 +100,8 @@ const saveCalendars = async () => {
       calendars: localCalendars.value.map(c => ({
         name: c.name,
         url: c.url,
-        icon: c.icon
+        icon: c.icon,
+        daysAhead: Math.max(0, Number(c.daysAhead ?? 2))
       }))
     }
 
@@ -192,10 +194,16 @@ const saveCalendars = async () => {
           </p>
 
           <div v-for="(cal, idx) in localCalendars" :key="idx" class="bg-zinc-900/50 p-3 border border-zinc-800 rounded group space-y-2">
-            <div class="flex gap-2">
-                <EmojiPicker v-model="cal.icon" placeholder="📅" />
-                <input v-model="cal.name" class="flex-1 bg-zinc-950 border border-zinc-800 px-2 rounded text-xs font-mono text-zinc-300 focus:border-emerald-500 outline-none" placeholder="Source Name (e.g. Work)">
-                <button @click="removeCalendar(idx)" class="text-zinc-600 hover:text-red-500 px-2">DELETE</button>
+            <div class="flex gap-2 items-center">
+                <div class="w-12 flex-shrink-0">
+                    <EmojiPicker v-model="cal.icon" placeholder="📅" />
+                </div>
+                <input v-model="cal.name" class="flex-1 bg-zinc-950 border border-zinc-800 px-2 py-1.5 rounded text-xs font-mono text-zinc-300 focus:border-emerald-500 outline-none" placeholder="Source Name (e.g. Work)">
+                <div class="flex items-center gap-1 bg-zinc-950 border border-zinc-800 px-2 py-1 rounded" title="Days ahead (0 = 365 days)">
+                    <span class="text-[9px] font-mono text-zinc-500">DAYS:</span>
+                    <input v-model.number="cal.daysAhead" type="number" min="0" max="365" class="w-10 bg-transparent text-xs font-mono text-emerald-400 text-center outline-none">
+                </div>
+                <button @click="removeCalendar(idx)" class="text-zinc-600 hover:text-red-500 px-2 text-xs font-mono">DELETE</button>
             </div>
             <div>
                 <input v-model="cal.url" class="w-full bg-zinc-950 border border-zinc-800 px-2 py-1 rounded text-[10px] font-mono text-emerald-500/80 focus:border-emerald-500 outline-none" placeholder="https://calendar.google.com/calendar/ical/...">

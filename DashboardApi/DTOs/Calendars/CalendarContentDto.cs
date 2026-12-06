@@ -3,6 +3,7 @@
     public record CalendarContentDto(
         string Name,
         string Url,
-        string Icon = "📅"
+        string Icon = "📅",
+        int DaysAhead = 2
     );
 }

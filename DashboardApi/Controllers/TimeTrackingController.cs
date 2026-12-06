@@ -40,7 +40,9 @@ namespace DashboardApi.Controllers
             }
 
             var userId = GetUserId();
-            var targetDate = (dto.Date ?? DateTime.UtcNow).Date;
+            var targetDate = dto.Date.HasValue
+                            ? DateTime.SpecifyKind(dto.Date.Value.Date, DateTimeKind.Unspecified)
+                            : DateTime.UtcNow.Date;
             var taskNameInput = dto.TaskName.Trim();
 
             // 1. Ищем задачу по имени В ПАМЯТИ (обходим баг SQLite с ToLower() для кириллицы)
@@ -103,10 +105,22 @@ namespace DashboardApi.Controllers
 
         // --- 2. СВОДКА ЗА ДЕНЬ ---
         [HttpGet("daily-summary")]
-        public async Task<IActionResult> GetDailySummary([FromQuery] DateTime? date)
+        public async Task<IActionResult> GetDailySummary([FromQuery] string? date)
         {
             var userId = GetUserId();
-            var targetDate = (date ?? DateTime.UtcNow).Date;
+            DateTime targetDate = DateTime.UtcNow.Date;
+
+            if (!string.IsNullOrWhiteSpace(date))
+            {
+                if (DateTime.TryParseExact(date, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var exact))
+                {
+                    targetDate = exact.Date;
+                }
+                else if (DateTime.TryParse(date, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var parsed))
+                {
+                    targetDate = parsed.Date;
+                }
+            }
 
             var entries = await _db.TimeEntries
                 .Include(e => e.TaskItem)
@@ -178,13 +192,24 @@ namespace DashboardApi.Controllers
         [HttpDelete("tags/{id}")]
         public async Task<IActionResult> DeleteTag(int id)
         {
-            var tag = await _db.Tags.FindAsync(id);
+            var userId = GetUserId();
+            var tag = await _db.Tags
+                .Include(t => t.Tasks)
+                .FirstOrDefaultAsync(t => t.Id == id);
             if (tag == null) return NotFound("Tag not found");
 
-            // EF Core автоматически удалит связи Many-to-Many (из скрытой таблицы TagTaskItem)
-            _db.Tags.Remove(tag);
-            await _db.SaveChangesAsync();
+            var myTasks = tag.Tasks.Where(t => t.UserId == userId).ToList();
+            foreach (var t in myTasks)
+            {
+                tag.Tasks.Remove(t);
+            }
 
+            if (tag.Tasks.Count == 0)
+            {
+                _db.Tags.Remove(tag);
+            }
+
+            await _db.SaveChangesAsync();
             return Ok(new { success = true });
         }
 
