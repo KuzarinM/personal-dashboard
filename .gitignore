@@ -368,3 +368,4 @@ FodyWeavers.xsd
 /DashboardApi/dashboard.db
 /DashboardApi/dashboard.db-shm
 /DashboardApi/dashboard.db-wal
+/DashboardApi/internal-nlog.txt
