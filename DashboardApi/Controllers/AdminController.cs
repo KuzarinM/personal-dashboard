@@ -1,4 +1,5 @@
 ﻿using DashboardApi.Data;
+using DashboardApi.Data.Models;
 using DashboardApi.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -8,9 +9,10 @@ namespace DashboardApi.Controllers
 {
     [Route("api/admin")]
     [ApiController]
-    [Authorize] // Внутри методов проверим IsAdmin
+    [Authorize]
     public class AdminController : ControllerBase
     {
+        private const string AuthentikProvider = "Authentik";
         private readonly AppDbContext _db;
         private readonly AuthService _auth;
         private readonly ILogger<AdminController> _logger;
@@ -41,14 +43,92 @@ namespace DashboardApi.Controllers
                 {
                     u.Id,
                     u.Username,
+                    u.Email,
                     u.IsAdmin,
                     u.StatusText,
                     u.LastStatusUpdate,
-                    DashboardsCount = u.Dashboards.Count
+                    DashboardsCount = u.Dashboards.Count,
+                    AuthentikSub = u.ExternalLogins
+                        .Where(l => l.LoginProvider == AuthentikProvider)
+                        .Select(l => l.ProviderKey)
+                        .FirstOrDefault()
                 })
                 .ToListAsync();
 
             return Ok(users);
+        }
+
+        public record AdminLinkAuthentikDto(string ProviderKey, bool ForceTransfer = false);
+
+        [HttpPost("users/{id}/authentik-link")]
+        public async Task<IActionResult> LinkAuthentik(int id, [FromBody] AdminLinkAuthentikDto dto)
+        {
+            if (!IsAdmin()) return Forbid();
+            if (string.IsNullOrWhiteSpace(dto.ProviderKey))
+                return BadRequest(new { error = "ProviderKey (sub) is required" });
+
+            var sub = dto.ProviderKey.Trim();
+            var targetUser = await _db.Users.FirstOrDefaultAsync(u => u.Id == id);
+            if (targetUser == null) return NotFound(new { error = "User not found" });
+
+            var existingBySub = await _db.UserExternalLogins
+                .Include(x => x.User)
+                .FirstOrDefaultAsync(x => x.LoginProvider == AuthentikProvider && x.ProviderKey == sub);
+
+            if (existingBySub != null && existingBySub.UserId != id)
+            {
+                if (!dto.ForceTransfer)
+                {
+                    return Conflict(new
+                    {
+                        error = $"sub уже привязан к пользователю '{existingBySub.User.Username}' (ID: {existingBySub.UserId}).",
+                        conflictUserId = existingBySub.UserId,
+                        conflictUsername = existingBySub.User.Username
+                    });
+                }
+
+                // Переносим sub от старого/случайно созданного аккаунта
+                _db.UserExternalLogins.Remove(existingBySub);
+                await _db.SaveChangesAsync();
+            }
+
+            var existingForTarget = await _db.UserExternalLogins
+                .FirstOrDefaultAsync(x => x.UserId == id && x.LoginProvider == AuthentikProvider);
+
+            if (existingForTarget != null)
+            {
+                existingForTarget.ProviderKey = sub;
+            }
+            else
+            {
+                _db.UserExternalLogins.Add(new UserExternalLogin
+                {
+                    UserId = id,
+                    LoginProvider = AuthentikProvider,
+                    ProviderKey = sub,
+                    CreatedAtUtc = DateTime.UtcNow
+                });
+            }
+
+            await _db.SaveChangesAsync();
+            return Ok(new { success = true, authentikSub = sub });
+        }
+
+        [HttpDelete("users/{id}/authentik-link")]
+        public async Task<IActionResult> UnlinkAuthentik(int id)
+        {
+            if (!IsAdmin()) return Forbid();
+
+            var link = await _db.UserExternalLogins
+                .FirstOrDefaultAsync(x => x.UserId == id && x.LoginProvider == AuthentikProvider);
+
+            if (link != null)
+            {
+                _db.UserExternalLogins.Remove(link);
+                await _db.SaveChangesAsync();
+            }
+
+            return Ok(new { success = true });
         }
 
         [HttpPost("users/{id}/reset-password")]
@@ -59,15 +139,11 @@ namespace DashboardApi.Controllers
             var user = await _db.Users.FindAsync(id);
             if (user == null) return NotFound();
 
-            // Генерируем пароль
             var newPass = Guid.NewGuid().ToString("n").Substring(0, 8);
             user.PasswordHash = _auth.HashPassword(newPass);
             await _db.SaveChangesAsync();
 
-            // Логируем (чтобы админ увидел в консоли/файле)
             _logger.LogWarning($"[ADMIN] Password reset for user '{user.Username}'. NEW PASS: {newPass}");
-
-            // Возвращаем пароль в ответе (для удобства в UI)
             return Ok(new { success = true, newPassword = newPass });
         }
 
@@ -79,7 +155,6 @@ namespace DashboardApi.Controllers
             var user = await _db.Users.FindAsync(id);
             if (user == null) return NotFound();
 
-            // Защита от самоубийства
             var myId = int.Parse(User.FindFirst("id")?.Value ?? "0");
             if (user.Id == myId) return BadRequest("Cannot delete yourself");
 
@@ -88,8 +163,7 @@ namespace DashboardApi.Controllers
             return Ok(new { success = true });
         }
 
-        // --- 2. SQL CONSOLE (Adminer Lite) ---
-
+        // --- 2. SQL CONSOLE ---
         public record SqlDto(string Query);
 
         [HttpPost("sql")]
@@ -98,22 +172,18 @@ namespace DashboardApi.Controllers
             if (!IsAdmin()) return Forbid();
             if (string.IsNullOrWhiteSpace(dto.Query)) return BadRequest();
 
-            // Очень простая реализация выполнения SQL через ADO.NET внутри EF
+            var connection = _db.Database.GetDbConnection();
             try
             {
-                var connection = _db.Database.GetDbConnection();
                 await connection.OpenAsync();
-
                 using var command = connection.CreateCommand();
                 command.CommandText = dto.Query;
 
-                // Если это SELECT
                 if (dto.Query.Trim().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase) ||
-                    dto.Query.Trim().StartsWith("PRAGMA", StringComparison.OrdinalIgnoreCase)) // SQLite info
+                    dto.Query.Trim().StartsWith("PRAGMA", StringComparison.OrdinalIgnoreCase))
                 {
                     using var reader = await command.ExecuteReaderAsync();
                     var result = new List<Dictionary<string, object>>();
-
                     while (await reader.ReadAsync())
                     {
                         var row = new Dictionary<string, object>();
@@ -127,7 +197,6 @@ namespace DashboardApi.Controllers
                 }
                 else
                 {
-                    // UPDATE, DELETE, INSERT...
                     var rowsAffected = await command.ExecuteNonQueryAsync();
                     return Ok(new { message = $"Executed. Rows affected: {rowsAffected}" });
                 }
@@ -135,6 +204,10 @@ namespace DashboardApi.Controllers
             catch (Exception ex)
             {
                 return BadRequest(new { error = ex.Message });
+            }
+            finally
+            {
+                await connection.CloseAsync();
             }
         }
 
@@ -146,12 +219,9 @@ namespace DashboardApi.Controllers
 
             var schema = new Dictionary<string, List<string>>();
             var connection = _db.Database.GetDbConnection();
-
             try
             {
                 await connection.OpenAsync();
-
-                // 1. Получаем список таблиц
                 var tables = new List<string>();
                 using (var cmd = connection.CreateCommand())
                 {
@@ -163,7 +233,6 @@ namespace DashboardApi.Controllers
                     }
                 }
 
-                // 2. Для каждой таблицы получаем колонки
                 foreach (var table in tables)
                 {
                     var columns = new List<string>();
@@ -173,14 +242,11 @@ namespace DashboardApi.Controllers
                         using var reader = await cmd.ExecuteReaderAsync();
                         while (await reader.ReadAsync())
                         {
-                            // В PRAGMA table_info колонка с именем называется 'name' (индекс 1)
-                            // cid, name, type, notnull, dflt_value, pk
                             columns.Add(reader["name"].ToString()!);
                         }
                     }
                     schema.Add(table, columns);
                 }
-
                 return Ok(schema);
             }
             catch (Exception ex)

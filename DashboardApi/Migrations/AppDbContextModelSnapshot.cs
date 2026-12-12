@@ -562,6 +562,9 @@ namespace DashboardApi.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("Email")
+                        .HasColumnType("TEXT");
+
                     b.Property<bool>("IsAdmin")
                         .HasColumnType("INTEGER");
 
@@ -591,6 +594,37 @@ namespace DashboardApi.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("Users");
+                });
+
+            modelBuilder.Entity("DashboardApi.Data.Models.UserExternalLogin", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LoginProvider")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ProviderKey")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LoginProvider", "ProviderKey")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "LoginProvider")
+                        .IsUnique();
+
+                    b.ToTable("UserExternalLogins");
                 });
 
             modelBuilder.Entity("TagTaskItem", b =>
@@ -792,6 +826,17 @@ namespace DashboardApi.Migrations
                     b.Navigation("TaskItem");
                 });
 
+            modelBuilder.Entity("DashboardApi.Data.Models.UserExternalLogin", b =>
+                {
+                    b.HasOne("DashboardApi.Data.Models.User", "User")
+                        .WithMany("ExternalLogins")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("TagTaskItem", b =>
                 {
                     b.HasOne("DashboardApi.Data.Models.Tag", null)
@@ -837,6 +882,8 @@ namespace DashboardApi.Migrations
             modelBuilder.Entity("DashboardApi.Data.Models.User", b =>
                 {
                     b.Navigation("Dashboards");
+
+                    b.Navigation("ExternalLogins");
                 });
 #pragma warning restore 612, 618
         }

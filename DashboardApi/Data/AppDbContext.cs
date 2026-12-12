@@ -28,6 +28,8 @@ namespace DashboardApi.Data
         public DbSet<DndCatalog> DndCatalogs { get; set; }
         public DbSet<Pop3SeenMessage> Pop3SeenMessages { get; set; }
 
+        public DbSet<UserExternalLogin> UserExternalLogins { get; set; }
+
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
@@ -36,6 +38,14 @@ namespace DashboardApi.Data
 
             modelBuilder.Entity<Pop3SeenMessage>()
                 .HasIndex(p => new { p.DashboardId, p.MessageUid })
+                .IsUnique();
+
+            modelBuilder.Entity<UserExternalLogin>()
+                .HasIndex(x => new { x.LoginProvider, x.ProviderKey })
+                .IsUnique();
+
+            modelBuilder.Entity<UserExternalLogin>()
+                .HasIndex(x => new { x.UserId, x.LoginProvider })
                 .IsUnique();
         }
     }

@@ -11,6 +11,8 @@ using Microsoft.OpenApi.Models;
 using NLog;
 using NLog.Web;
 using System.Text;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 
 var logger = NLog.LogManager.Setup().LoadConfigurationFromAppSettings().GetCurrentClassLogger();
 
@@ -43,13 +45,13 @@ builder.Services.AddScoped<CalendarAggregatorService>();
 builder.Services.AddSingleton<TelegramService>();
 builder.Services.AddScoped<EmailService>();
 
+builder.Services.AddMemoryCache();
+
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
-    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-
-    // ВАЖНО: Укажите здесь IP-адреса ваших прокси (Nginx, балансировщики), 
-    // чтобы никто извне не мог подделать IP. 
-    // Если прокси нет, можно разрешить всё (но это менее безопасно):
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor
+                             | ForwardedHeaders.XForwardedProto
+                             | ForwardedHeaders.XForwardedHost;
     options.KnownNetworks.Clear();
     options.KnownProxies.Clear();
 });
@@ -59,7 +61,12 @@ var key = builder.Configuration["Jwt:Key"] ?? "vash_ochen_dlinniy_secret_key_dly
 var issuer = builder.Configuration["Jwt:Issuer"] ?? "DashboardBackend";
 var audience = builder.Configuration["Jwt:Audience"] ?? "DashboardFrontend";
 
-builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+var authBuilder = builder.Services.AddAuthentication(options =>
+{
+    options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
+    options.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
+    options.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
+})
     .AddJwtBearer(options =>
     {
         options.TokenValidationParameters = new TokenValidationParameters
@@ -72,7 +79,6 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidAudience = audience,
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key))
         };
-        // Разрешаем SignalR передавать токен через QueryString (это нужно для WebSockets)
         options.Events = new JwtBearerEvents
         {
             OnMessageReceived = context =>
@@ -86,7 +92,65 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 return Task.CompletedTask;
             }
         };
+    })
+    .AddCookie("ExternalCookie", options =>
+    {
+        options.Cookie.Name = "Dashboard.ExternalAuth";
+        options.Cookie.HttpOnly = true;
+        options.Cookie.SameSite = SameSiteMode.Lax;
+        options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+        options.ExpireTimeSpan = TimeSpan.FromMinutes(10);
     });
+
+// --- OIDC (Authentik) ---
+var authentikSection = builder.Configuration.GetSection("Authentik");
+var authentikAuthority = authentikSection["Authority"];
+var authentikClientId = authentikSection["ClientId"];
+
+if (!string.IsNullOrWhiteSpace(authentikAuthority) && !string.IsNullOrWhiteSpace(authentikClientId))
+{
+    authBuilder.AddOpenIdConnect("Authentik", options =>
+    {
+        options.SignInScheme = "ExternalCookie";
+        options.Authority = authentikAuthority;
+        options.ClientId = authentikClientId;
+        options.ClientSecret = authentikSection["ClientSecret"];
+        options.CallbackPath = authentikSection["CallbackPath"] ?? "/api/auth/signin-authentik";
+
+        options.ResponseType = OpenIdConnectResponseType.Code;
+        options.UsePkce = true;
+        options.SaveTokens = false;
+        options.GetClaimsFromUserInfoEndpoint = true;
+        options.MapInboundClaims = false; // сохраняем raw claims: sub, preferred_username, email, name
+
+        options.Scope.Clear();
+        options.Scope.Add("openid");
+        options.Scope.Add("profile");
+        options.Scope.Add("email");
+
+        options.CorrelationCookie.SameSite = SameSiteMode.Lax;
+        options.CorrelationCookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+        options.NonceCookie.SameSite = SameSiteMode.Lax;
+        options.NonceCookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            NameClaimType = "preferred_username",
+            RoleClaimType = "role"
+        };
+
+        options.Events = new OpenIdConnectEvents
+        {
+            OnRemoteFailure = context =>
+            {
+                context.HandleResponse();
+                var err = Uri.EscapeDataString(context.Failure?.Message ?? "Authentik authentication failed");
+                context.Response.Redirect($"/login?sso_error={err}");
+                return Task.CompletedTask;
+            }
+        };
+    });
+}
 
 // --- 4. CONTROLLERS ---
 builder.Services.AddControllers();

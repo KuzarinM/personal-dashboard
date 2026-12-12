@@ -80,6 +80,76 @@ const runSql = async () => {
     }
 }
 
+const linkAuthentikUser = async (user, presetSub = null) => {
+  const sub = presetSub ?? prompt(`Введите Authentik sub (ProviderKey) для '${user.username}':`, user.authentikSub || '')
+  if (!sub || !sub.trim()) return
+
+  try {
+    const res = await fetch(`/api/admin/users/${user.id}/authentik-link`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${localStorage.getItem('jwt_token')}`
+      },
+      body: JSON.stringify({ providerKey: sub.trim(), forceTransfer: false })
+    })
+
+    if (res.status === 409) {
+      const conflict = await res.json()
+      if (confirm(`${conflict.error}\n\nПеренести привязку на '${user.username}'?`)) {
+        await request(`/admin/users/${user.id}/authentik-link`, {
+          method: 'POST',
+          body: JSON.stringify({ providerKey: sub.trim(), forceTransfer: true })
+        })
+        fetchUsers()
+      }
+      return
+    }
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}))
+      throw new Error(err.error || `Error ${res.status}`)
+    }
+
+    fetchUsers()
+  } catch (e) {
+    alert(e.message)
+  }
+}
+
+const transferAuthentikSub = async (fromUser) => {
+  const targetUsername = prompt(`Перенести sub '${fromUser.authentikSub}' от '${fromUser.username}' к пользователю (введите Username):`)
+  if (!targetUsername || !targetUsername.trim()) return
+
+  const target = users.value.find(u => u.username.toLowerCase() === targetUsername.trim().toLowerCase())
+  if (!target) {
+    alert('Пользователь с таким Username не найден в списке.')
+    return
+  }
+
+  if (!confirm(`Перенести Authentik sub от '${fromUser.username}' к '${target.username}'?`)) return
+
+  try {
+    await request(`/admin/users/${target.id}/authentik-link`, {
+      method: 'POST',
+      body: JSON.stringify({ providerKey: fromUser.authentikSub, forceTransfer: true })
+    })
+    fetchUsers()
+  } catch (e) {
+    alert(e.message)
+  }
+}
+
+const unlinkAuthentikUser = async (user) => {
+  if (!confirm(`Отвязать Authentik от '${user.username}'?`)) return
+  try {
+    await request(`/admin/users/${user.id}/authentik-link`, { method: 'DELETE' })
+    fetchUsers()
+  } catch (e) {
+    alert(e.message)
+  }
+}
+
 // Init
 onMounted(() => {
     fetchUsers()
@@ -110,12 +180,13 @@ onMounted(() => {
           <div v-if="activeTab === 'users'">
               <div class="bg-zinc-900 border border-zinc-800 rounded overflow-hidden">
                   <table class="w-full text-left text-xs font-mono">
-                      <thead class="bg-zinc-950 text-zinc-500 border-b border-zinc-800">
+<thead class="bg-zinc-950 text-zinc-500 border-b border-zinc-800">
                           <tr>
                               <th class="p-3">ID</th>
                               <th class="p-3">USERNAME</th>
+                              <th class="p-3">EMAIL</th>
+                              <th class="p-3">AUTHENTIK SUB</th>
                               <th class="p-3">ROLE</th>
-                              <th class="p-3">STATUS</th>
                               <th class="p-3">DASHBOARDS</th>
                               <th class="p-3 text-right">ACTIONS</th>
                           </tr>
@@ -124,10 +195,25 @@ onMounted(() => {
                           <tr v-for="u in users" :key="u.id" class="border-b border-zinc-800/50 hover:bg-zinc-800/30">
                               <td class="p-3 text-zinc-600">{{ u.id }}</td>
                               <td class="p-3 font-bold text-zinc-300">{{ u.username }}</td>
+                              <td class="p-3 text-zinc-400">{{ u.email || '-' }}</td>
+                              <td class="p-3">
+                                  <span v-if="u.authentikSub" class="text-emerald-400 text-[10px] bg-emerald-900/20 border border-emerald-500/30 px-1.5 py-0.5 rounded select-all">
+                                      {{ u.authentikSub }}
+                                  </span>
+                                  <span v-else class="text-zinc-600">-</span>
+                              </td>
                               <td class="p-3" :class="u.isAdmin ? 'text-red-400' : 'text-zinc-500'">{{ u.isAdmin ? 'ADMIN' : 'USER' }}</td>
-                              <td class="p-3 text-zinc-400">{{ u.statusText || '-' }}</td>
                               <td class="p-3 text-zinc-400">{{ u.dashboardsCount }}</td>
-                              <td class="p-3 text-right flex justify-end gap-2">
+                              <td class="p-3 text-right flex flex-wrap justify-end gap-1.5">
+                                  <button @click="linkAuthentikUser(u)" class="text-sky-400 hover:text-sky-200 border border-sky-500/30 px-2 py-1 rounded hover:bg-sky-900/20">
+                                      {{ u.authentikSub ? 'EDIT SUB' : 'LINK SSO' }}
+                                  </button>
+                                  <button v-if="u.authentikSub" @click="transferAuthentikSub(u)" class="text-purple-400 hover:text-purple-200 border border-purple-500/30 px-2 py-1 rounded hover:bg-purple-900/20">
+                                      TRANSFER
+                                  </button>
+                                  <button v-if="u.authentikSub" @click="unlinkAuthentikUser(u)" class="text-zinc-400 hover:text-red-300 border border-zinc-700 px-2 py-1 rounded hover:bg-red-900/20">
+                                      UNLINK
+                                  </button>
                                   <button @click="resetPassword(u)" class="text-amber-500 hover:text-amber-300 border border-amber-500/30 px-2 py-1 rounded hover:bg-amber-900/20">RESET PWD</button>
                                   <button @click="deleteUser(u)" class="text-red-600 hover:text-red-400 border border-red-600/30 px-2 py-1 rounded hover:bg-red-900/20">DELETE</button>
                               </td>
