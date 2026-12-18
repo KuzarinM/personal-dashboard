@@ -1,0 +1,90 @@
+name: Build and Deploy Monorepo (C# + Vue)
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+env:
+  K8S_NAMESPACE: "personal-dashboard"
+
+  # --- Backend (C# — собирается из корня '.') ---
+  BACKEND_DEPLOYMENT: "personal-dashboard-api-v1"
+  BACKEND_CONTAINER: "container-tf46zo"
+  BACKEND_DOCKERFILE: "./DashboardApi/Dockerfile"
+
+  # --- Frontend (Vue — и контекст, и Dockerfile внутри его папки) ---
+  FRONTEND_DEPLOYMENT: "personal-dashboard-frontend-v1"
+  FRONTEND_CONTAINER: "container-i7paw9"
+  FRONTEND_DIR: "./DashboardFront"
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare lowercase image base name
+        run: |
+          IMAGE_REPO=$(echo "git.mcrt.space/${{ gitea.repository }}" | tr '[:upper:]' '[:lower:]')
+          echo "IMAGE_REPO=$IMAGE_REPO" >> "$GITHUB_ENV"
+
+      - name: Set up Docker Buildx (remote BuildKit)
+        uses: docker/setup-buildx-action@v3
+        with:
+          driver: remote
+          endpoint: ${{ env.BUILDKIT_HOST }}
+
+      - name: Login to Gitea Container Registry
+        run: |
+          echo "::add-mask::$REGISTRY_TOKEN"
+          echo "$REGISTRY_TOKEN" | docker login git.mcrt.space -u "$REGISTRY_USER" --password-stdin
+
+      # 1. Собираем и пушим C# Backend (контекст — корень репозитория '.')
+      - name: Build and push Backend (C#)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ env.BACKEND_DOCKERFILE }}
+          push: true
+          tags: |
+            ${{ env.IMAGE_REPO }}-backend:${{ gitea.ref_name }}
+            ${{ env.IMAGE_REPO }}-backend:latest
+
+      # 2. Собираем и пушим Vue Frontend (контекст — папка FRONTEND_DIR)
+      - name: Build and push Frontend (Vue)
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ env.FRONTEND_DIR }}
+          file: ${{ env.FRONTEND_DIR }}/Dockerfile
+          push: true
+          tags: |
+            ${{ env.IMAGE_REPO }}-frontend:${{ gitea.ref_name }}
+            ${{ env.IMAGE_REPO }}-frontend:latest
+
+      - name: Ensure kubectl v1.22.12
+        run: |
+          if ! command -v kubectl >/dev/null 2>&1; then
+            curl -fsSL https://dl.k8s.io/release/v1.22.12/bin/linux/amd64/kubectl -o /usr/local/bin/kubectl
+            chmod +x /usr/local/bin/kubectl
+          fi
+
+      # 3. Обновляем оба Deployment'а в Kubernetes
+      - name: Deploy Backend and Frontend
+        run: |
+          BACKEND_IMAGE="${IMAGE_REPO}-backend:${{ gitea.ref_name }}"
+          FRONTEND_IMAGE="${IMAGE_REPO}-frontend:${{ gitea.ref_name }}"
+
+          echo "Deploying Backend -> $BACKEND_IMAGE"
+          kubectl set image deployment/"$BACKEND_DEPLOYMENT" \
+            "$BACKEND_CONTAINER"="$BACKEND_IMAGE" \
+            -n "$K8S_NAMESPACE"
+
+          echo "Deploying Frontend -> $FRONTEND_IMAGE"
+          kubectl set image deployment/"$FRONTEND_DEPLOYMENT" \
+            "$FRONTEND_CONTAINER"="$FRONTEND_IMAGE" \
+            -n "$K8S_NAMESPACE"
+
+          kubectl rollout status deployment/"$BACKEND_DEPLOYMENT" -n "$K8S_NAMESPACE" --timeout=180s
+          kubectl rollout status deployment/"$FRONTEND_DEPLOYMENT" -n "$K8S_NAMESPACE" --timeout=180s
