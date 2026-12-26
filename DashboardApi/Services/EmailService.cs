@@ -135,7 +135,7 @@ namespace DashboardApi.Services
                 }
 
                 var socketOptions = config.UseStartTls
-                    ? SecureSocketOptions.StartTls
+                    ? SecureSocketOptions.StartTlsWhenAvailable
                     : (config.UseSsl ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.None);
 
                 await client.ConnectAsync(config.Host, config.Port, socketOptions);
