@@ -2,6 +2,7 @@
 import { ref, onMounted, onUnmounted, computed } from 'vue'
 import { request } from '@/api'
 import { useOfflineSync } from '@/composables/useOfflineSync'
+import { useSignalR } from '@/composables/useSignalR'
 
 const props = defineProps({ dashboardId: Number })
 
@@ -21,6 +22,8 @@ const loading = ref(true)
 const logModel = ref({ taskName: '', timeInput: '' })
 const timeInputRef = ref(null)
 const dateInputRef = ref(null)
+
+const { on, off } = useSignalR()
 
 // Локальная дата YYYY-MM-DD без UTC-сдвига
 const getLocalDateKey = (dateObj = selectedDate.value) => {
@@ -283,10 +286,13 @@ const handleSyncEvent = (event) => {
 onMounted(() => {
   fetchSummary()
   onSyncEvent(handleSyncEvent)
+  on('timetracking', fetchSummary)
 })
 onUnmounted(() => {
   offSyncEvent(handleSyncEvent)
+  off('timetracking', fetchSummary)
 })
+
 </script>
 
 <template>

@@ -13,6 +13,9 @@ import TimeTrackingWidget from '@/components/Wigets/TimeTracker/TimeTrackingWidg
 import PodcastWidget from '@/components/Wigets/Podcast/PodcastWidget.vue'
 import DndCharacterWidget from '@/components/Wigets/DndCharacter/DndCharacterWidget.vue' 
 import DndCatalogWidget from '@/components/Wigets/DndCatalog/DndCatalogWidget.vue'
+import RedmineTasksWidget from '@/components/Wigets/Redmine/RedmineTasksWidget.vue'
+import RedmineHoursWidget from '@/components/Wigets/Redmine/RedmineHoursWidget.vue'
+import RedmineRefsWidget from '@/components/Wigets/Redmine/RedmineRefsWidget.vue'
 
 export const widgetRegistry = {
     // Alt + W
@@ -57,5 +60,14 @@ export const widgetRegistry = {
     dndsheet: { comp: DndCharacterWidget, name: 'DND_CHARACTER', icon: '🐉', shortcut: 'KeyD', keyChar: 'D' },
 
     // Alt + G (Global Catalog) 
-    dndcatalog: { comp: DndCatalogWidget, name: 'DND_CATALOG', icon: '📚', shortcut: 'KeyG', keyChar: 'G' }
+    dndcatalog: { comp: DndCatalogWidget, name: 'DND_CATALOG', icon: '📚', shortcut: 'KeyG', keyChar: 'G' },
+
+    // Alt + J  
+    redmine_tasks: { comp: RedmineTasksWidget, name: 'REDMINE_TASKS', icon: '🐞', shortcut: 'KeyJ', keyChar: 'J' },
+
+    // Alt + H  
+    redmine_hours: { comp: RedmineHoursWidget, name: 'REDMINE_HOURS', icon: '⏳', shortcut: 'KeyH', keyChar: 'H' },
+
+    // Alt + L
+    redmine_refs: { comp: RedmineRefsWidget, name: 'REDMINE_REFS', icon: '🗂️', shortcut: 'KeyL', keyChar: 'L' },
 }

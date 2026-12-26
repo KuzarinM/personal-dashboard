@@ -27,8 +27,13 @@ namespace DashboardApi.Data
         public DbSet<DndCharacter> DndCharacters { get; set; }
         public DbSet<DndCatalog> DndCatalogs { get; set; }
         public DbSet<Pop3SeenMessage> Pop3SeenMessages { get; set; }
-
         public DbSet<UserExternalLogin> UserExternalLogins { get; set; }
+        public DbSet<RedmineSettings> RedmineSettings { get; set; }
+        public DbSet<RedmineSource> RedmineSources { get; set; }
+        public DbSet<RedmineStatusMap> RedmineStatusMaps { get; set; }
+        public DbSet<RedmineProjectCache> RedmineProjectCaches { get; set; }
+        public DbSet<RedmineIssue> RedmineIssues { get; set; }
+        public DbSet<RedmineActiveSession> RedmineActiveSessions { get; set; }
 
         // --- Нормализованные настройки интеграций (Этап 1) ---
         public DbSet<EmailSettings> EmailSettings { get; set; }
@@ -170,6 +175,68 @@ namespace DashboardApi.Data
                 .HasOne(w => w.WatchedUser)
                 .WithMany()
                 .HasForeignKey(w => w.WatchedUserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<RedmineSettings>()
+                .HasIndex(r => r.DashboardId)
+                .IsUnique();
+
+            modelBuilder.Entity<RedmineSettings>()
+                .HasOne(r => r.Dashboard)
+                .WithOne(d => d.RedmineSettings)
+                .HasForeignKey<RedmineSettings>(r => r.DashboardId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<RedmineSource>()
+                .HasOne(s => s.RedmineSettings)
+                .WithMany(r => r.Sources)
+                .HasForeignKey(s => s.RedmineSettingsId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<RedmineStatusMap>()
+                .HasIndex(s => new { s.RedmineSettingsId, s.RedmineStatusId })
+                .IsUnique();
+
+            modelBuilder.Entity<RedmineStatusMap>()
+                .HasOne(s => s.RedmineSettings)
+                .WithMany(r => r.StatusMaps)
+                .HasForeignKey(s => s.RedmineSettingsId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<RedmineProjectCache>()
+                .HasIndex(p => new { p.RedmineSettingsId, p.RedmineProjectId })
+                .IsUnique();
+
+            modelBuilder.Entity<RedmineProjectCache>()
+                .HasOne(p => p.RedmineSettings)
+                .WithMany(r => r.Projects)
+                .HasForeignKey(p => p.RedmineSettingsId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<RedmineIssue>()
+                .HasIndex(i => new { i.DashboardId, i.RedmineIssueId })
+                .IsUnique();
+
+            modelBuilder.Entity<RedmineIssue>()
+                .HasOne(i => i.Dashboard)
+                .WithMany(d => d.RedmineIssues)
+                .HasForeignKey(i => i.DashboardId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<RedmineActiveSession>()
+                .HasIndex(a => new { a.DashboardId, a.UserId })
+                .IsUnique();
+
+            modelBuilder.Entity<RedmineActiveSession>()
+                .HasOne(a => a.Dashboard)
+                .WithMany()
+                .HasForeignKey(a => a.DashboardId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<RedmineActiveSession>()
+                .HasOne(a => a.User)
+                .WithMany()
+                .HasForeignKey(a => a.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
         }
     }

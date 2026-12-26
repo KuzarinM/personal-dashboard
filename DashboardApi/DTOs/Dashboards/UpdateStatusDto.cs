@@ -4,6 +4,7 @@
         bool IsBreak,
         long BreakStartTs,
         long TotalBreakMs,
-        DateTime LastUpdateDate
+        DateTime LastUpdateDate,
+        int? TzOffsetMinutes = null
     );
 }

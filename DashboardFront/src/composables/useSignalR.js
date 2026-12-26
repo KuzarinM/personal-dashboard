@@ -129,7 +129,9 @@ export function useSignalR() {
       'userstatus',
       'calendar',
       'dnd_character',
-      'dnd_catalog'
+      'dnd_catalog',
+      'redmine',
+      'timetracking'
     ]
     safeTargets.forEach(t => triggerListeners(t))
   }

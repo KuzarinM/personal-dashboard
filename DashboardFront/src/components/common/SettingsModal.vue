@@ -26,7 +26,10 @@ const defaultWidgets = [
     { id: 'reminders', name: 'Reminder', enabled: false},
     { id: 'timetracking', name: 'Time Tracker', enabled: false},
     { id: 'podcast', name: 'FM Morning Podcast', enabled: false },
-    { id: 'dndsheet', name: 'D&D Sheet Terminal', enabled: false }
+    { id: 'dndsheet', name: 'D&D Sheet Terminal', enabled: false },
+    { id: 'redmine_tasks', name: 'Redmine Tasks', enabled: false },
+    { id: 'redmine_hours', name: 'Redmine Hours', enabled: false },
+    { id: 'redmine_refs', name: 'Redmine Dictionaries', enabled: false },
 ]
 
 const form = ref({

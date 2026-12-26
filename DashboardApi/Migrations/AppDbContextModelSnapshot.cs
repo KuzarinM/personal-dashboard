@@ -550,6 +550,294 @@ namespace DashboardApi.Migrations
                     b.ToTable("Pop3SeenMessages");
                 });
 
+            modelBuilder.Entity("DashboardApi.Data.Models.RedmineActiveSession", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("DashboardId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("IssueSubject")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("PausedByBreakIssueId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PausedByBreakSubject")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("RedmineIssueId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("StartedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("TimezoneOffsetMin")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("DashboardId", "UserId")
+                        .IsUnique();
+
+                    b.ToTable("RedmineActiveSessions");
+                });
+
+            modelBuilder.Entity("DashboardApi.Data.Models.RedmineIssue", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("AssignedToId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("AssignedToName")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("DashboardId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<double?>("EstimatedHours")
+                        .HasColumnType("REAL");
+
+                    b.Property<DateTime>("FirstSeenAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("HasChildren")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("HasUnreadZoneChange")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsInActiveSource")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("LastSyncedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("MatchedSourceIdsJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("ParentIssueId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ProjectName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("RedmineIssueId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<double>("SpentHoursMe")
+                        .HasColumnType("REAL");
+
+                    b.Property<double>("SpentHoursTotal")
+                        .HasColumnType("REAL");
+
+                    b.Property<int>("StatusId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("StatusName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedOnUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Zone")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("ZoneChangedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DashboardId", "RedmineIssueId")
+                        .IsUnique();
+
+                    b.ToTable("RedmineIssues");
+                });
+
+            modelBuilder.Entity("DashboardApi.Data.Models.RedmineProjectCache", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Identifier")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("RedmineProjectId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("RedmineSettingsId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RedmineSettingsId", "RedmineProjectId")
+                        .IsUnique();
+
+                    b.ToTable("RedmineProjectCaches");
+                });
+
+            modelBuilder.Entity("DashboardApi.Data.Models.RedmineSettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ApiToken")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("BaseUrl")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("CurrentRedmineUserId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("CurrentRedmineUsername")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("DashboardId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("HoursDefaultShowParents")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("HoursDefaultZones")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("HoursOverrunByMeOnly")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("LastDictionarySyncUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("PollIntervalSec")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("TasksDefaultGreenOpen")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("TasksDefaultShowParents")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("TasksDefaultYellowOpen")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("TimezoneOffsetMin")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("YellowStaleHours")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DashboardId")
+                        .IsUnique();
+
+                    b.ToTable("RedmineSettings");
+                });
+
+            modelBuilder.Entity("DashboardApi.Data.Models.RedmineSource", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsEnabled")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("LastError")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("LastFullReconcileUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("LastMaxUpdatedOnUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("LastSyncAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ProjectIdentifier")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("QueryParams")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("RedmineSettingsId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RedmineSettingsId");
+
+                    b.ToTable("RedmineSources");
+                });
+
+            modelBuilder.Entity("DashboardApi.Data.Models.RedmineStatusMap", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsClosed")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("RedmineSettingsId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("RedmineStatusId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("StatusName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Zone")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RedmineSettingsId", "RedmineStatusId")
+                        .IsUnique();
+
+                    b.ToTable("RedmineStatusMaps");
+                });
+
             modelBuilder.Entity("DashboardApi.Data.Models.Reminder", b =>
                 {
                     b.Property<int>("Id")
@@ -660,6 +948,9 @@ namespace DashboardApi.Migrations
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("TEXT");
+
+                    b.Property<int?>("RedmineIssueId")
+                        .HasColumnType("INTEGER");
 
                     b.Property<int>("UserId")
                         .HasColumnType("INTEGER");
@@ -1129,6 +1420,80 @@ namespace DashboardApi.Migrations
                     b.Navigation("Dashboard");
                 });
 
+            modelBuilder.Entity("DashboardApi.Data.Models.RedmineActiveSession", b =>
+                {
+                    b.HasOne("DashboardApi.Data.Models.Dashboard", "Dashboard")
+                        .WithMany()
+                        .HasForeignKey("DashboardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("DashboardApi.Data.Models.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Dashboard");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("DashboardApi.Data.Models.RedmineIssue", b =>
+                {
+                    b.HasOne("DashboardApi.Data.Models.Dashboard", "Dashboard")
+                        .WithMany("RedmineIssues")
+                        .HasForeignKey("DashboardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Dashboard");
+                });
+
+            modelBuilder.Entity("DashboardApi.Data.Models.RedmineProjectCache", b =>
+                {
+                    b.HasOne("DashboardApi.Data.Models.RedmineSettings", "RedmineSettings")
+                        .WithMany("Projects")
+                        .HasForeignKey("RedmineSettingsId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("RedmineSettings");
+                });
+
+            modelBuilder.Entity("DashboardApi.Data.Models.RedmineSettings", b =>
+                {
+                    b.HasOne("DashboardApi.Data.Models.Dashboard", "Dashboard")
+                        .WithOne("RedmineSettings")
+                        .HasForeignKey("DashboardApi.Data.Models.RedmineSettings", "DashboardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Dashboard");
+                });
+
+            modelBuilder.Entity("DashboardApi.Data.Models.RedmineSource", b =>
+                {
+                    b.HasOne("DashboardApi.Data.Models.RedmineSettings", "RedmineSettings")
+                        .WithMany("Sources")
+                        .HasForeignKey("RedmineSettingsId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("RedmineSettings");
+                });
+
+            modelBuilder.Entity("DashboardApi.Data.Models.RedmineStatusMap", b =>
+                {
+                    b.HasOne("DashboardApi.Data.Models.RedmineSettings", "RedmineSettings")
+                        .WithMany("StatusMaps")
+                        .HasForeignKey("RedmineSettingsId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("RedmineSettings");
+                });
+
             modelBuilder.Entity("DashboardApi.Data.Models.Reminder", b =>
                 {
                     b.HasOne("DashboardApi.Data.Models.Dashboard", "Dashboard")
@@ -1285,6 +1650,10 @@ namespace DashboardApi.Migrations
 
                     b.Navigation("Notes");
 
+                    b.Navigation("RedmineIssues");
+
+                    b.Navigation("RedmineSettings");
+
                     b.Navigation("Reminders");
 
                     b.Navigation("Status");
@@ -1301,6 +1670,15 @@ namespace DashboardApi.Migrations
             modelBuilder.Entity("DashboardApi.Data.Models.FiatSettings", b =>
                 {
                     b.Navigation("Targets");
+                });
+
+            modelBuilder.Entity("DashboardApi.Data.Models.RedmineSettings", b =>
+                {
+                    b.Navigation("Projects");
+
+                    b.Navigation("Sources");
+
+                    b.Navigation("StatusMaps");
                 });
 
             modelBuilder.Entity("DashboardApi.Data.Models.TaskItem", b =>

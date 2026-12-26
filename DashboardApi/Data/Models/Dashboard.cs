@@ -27,6 +27,8 @@ namespace DashboardApi.Data.Models
 
         public List<Reminder> Reminders { get; set; } = new();
         public DashboardStatus? Status { get; set; }
+        public RedmineSettings? RedmineSettings { get; set; }
+        public List<RedmineIssue> RedmineIssues { get; set; } = new();
 
         // --- Нормализованные настройки интеграций (Этап 1: добавляются параллельно со старой таблицей Integrations) ---
         public EmailSettings? EmailSettings { get; set; }

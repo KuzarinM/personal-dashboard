@@ -10,6 +10,7 @@ using DashboardApi.DTOs.Events;
 using DashboardApi.DTOs.Nodes;
 using DashboardApi.DTOs.Settings;
 using DashboardApi.Hubs;
+using DashboardApi.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
@@ -24,11 +25,13 @@ namespace DashboardApi.Controllers
     {
         private readonly AppDbContext _db;
         private readonly IHubContext<NotificationHub> _hub;
+        private readonly RedmineService _redmine;
 
-        public DashboardController(AppDbContext db, IHubContext<NotificationHub> hub)
+        public DashboardController(AppDbContext db, IHubContext<NotificationHub> hub, RedmineService redmine)
         {
             _db = db;
             _hub = hub;
+            _redmine = redmine;
         }
 
         private int GetUserId()
@@ -336,6 +339,7 @@ namespace DashboardApi.Controllers
                 _db.Statuses.Add(status);
             }
 
+            bool wasBreak = status.IsBreak;
             status.IsBreak = dto.IsBreak;
             status.BreakStartTs = dto.BreakStartTs;
             status.TotalBreakMs = dto.TotalBreakMs;
@@ -344,6 +348,11 @@ namespace DashboardApi.Controllers
                 : dto.LastUpdateDate.ToUniversalTime();
 
             await _db.SaveChangesAsync();
+
+            if (wasBreak != dto.IsBreak)
+            {
+                await _redmine.HandleBreakTransitionAsync(dashboardId, GetUserId(), dto.IsBreak, dto.TzOffsetMinutes);
+            }
 
             return Ok(new
             {

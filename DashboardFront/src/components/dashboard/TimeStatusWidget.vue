@@ -205,7 +205,8 @@ const saveStatus = async () => {
     isBreak: breakState.value.isBreak,
     breakStartTs: breakState.value.breakStartTs,
     totalBreakMs: breakState.value.totalBreakMs,
-    lastUpdateDate: new Date().toISOString()
+    lastUpdateDate: new Date().toISOString(),
+    tzOffsetMinutes: new Date().getTimezoneOffset()
   }
   saveCache(`status_${props.dashboardId}`, payload)
   try {
