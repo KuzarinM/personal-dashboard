@@ -121,7 +121,7 @@ if (!string.IsNullOrWhiteSpace(authentikAuthority) && !string.IsNullOrWhiteSpace
         options.UsePkce = true;
         options.SaveTokens = false;
         options.GetClaimsFromUserInfoEndpoint = true;
-        options.MapInboundClaims = false; // сохраняем raw claims: sub, preferred_username, email, name
+        options.MapInboundClaims = false; // СЃРѕС…СЂР°РЅСЏРµРј raw claims: sub, preferred_username, email, name
 
         options.Scope.Clear();
         options.Scope.Add("openid");
@@ -185,7 +185,7 @@ builder.Services.AddSwaggerGen(c =>
 
 var app = builder.Build();
 
-app.UseForwardedHeaders(); // ОБЯЗАТЕЛЬНО вызвать здесь
+app.UseForwardedHeaders(); // РћР‘РЇР—РђРўР•Р›Р¬РќРћ РІС‹Р·РІР°С‚СЊ Р·РґРµСЃСЊ
 
 
 // --- 6. INIT DB & SAFE MIGRATIONS ---
@@ -198,23 +198,27 @@ using (var scope = app.Services.CreateScope())
 
     try
     {
-        // 1. Делаем бекап, если база уже существует
+        // 1. Р”РµР»Р°РµРј Р±РµРєР°Рї, РµСЃР»Рё Р±Р°Р·Р° СѓР¶Рµ СЃСѓС‰РµСЃС‚РІСѓРµС‚
         if (System.IO.File.Exists(dbFilePath))
         {
             System.IO.File.Copy(dbFilePath, backupFilePath, overwrite: true);
             logger.Info("DB Backup created successfully.");
         }
 
-        // 2. Накатываем миграции (ВМЕСТО EnsureCreated!)
+        // 2. РќР°РєР°С‚С‹РІР°РµРј РјРёРіСЂР°С†РёРё (Р’РњР•РЎРўРћ EnsureCreated!)
         var pendingMigrations = db.Database.GetPendingMigrations();
         if (pendingMigrations.Any())
         {
             logger.Info($"Applying {pendingMigrations.Count()} pending migrations...");
-            db.Database.Migrate(); // Применяет миграции
+            db.Database.Migrate(); // РџСЂРёРјРµРЅСЏРµС‚ РјРёРіСЂР°С†РёРё
             logger.Info("Migrations applied successfully.");
         }
 
-        // Удаляем бекап при успехе (по желанию можно оставить)
+        // 3. РРґРµРјРїРѕС‚РµРЅС‚РЅС‹Р№ backfill РЅРѕСЂРјР°Р»РёР·РѕРІР°РЅРЅС‹С… С‚Р°Р±Р»РёС† РЅР°СЃС‚СЂРѕРµРє РёРЅС‚РµРіСЂР°С†РёР№ РёР· Integrations.ConfigJson
+        var integrationMigrationReport = await IntegrationsDataMigrator.MigrateAsync(db);
+        logger.Info("Integrations data migration completed: {Report}", integrationMigrationReport);
+
+        // РЈРґР°Р»СЏРµРј Р±РµРєР°Рї РїСЂРё СѓСЃРїРµС…Рµ (РїРѕ Р¶РµР»Р°РЅРёСЋ РјРѕР¶РЅРѕ РѕСЃС‚Р°РІРёС‚СЊ)
         if (System.IO.File.Exists(backupFilePath))
             System.IO.File.Delete(backupFilePath);
     }
@@ -222,18 +226,18 @@ using (var scope = app.Services.CreateScope())
     {
         logger.Fatal(ex, "FATAL ERROR during migrations! Rolling back database...");
 
-        // 3. Восстанавливаем базу из бекапа при падении
+        // 3. Р’РѕСЃСЃС‚Р°РЅР°РІР»РёРІР°РµРј Р±Р°Р·Сѓ РёР· Р±РµРєР°РїР° РїСЂРё РїР°РґРµРЅРёРё
         if (System.IO.File.Exists(backupFilePath))
         {
             System.IO.File.Copy(backupFilePath, dbFilePath, overwrite: true);
             logger.Fatal("Database restored from backup.");
         }
 
-        // Роняем приложение, так как состояние БД непредсказуемо
+        // Р РѕРЅСЏРµРј РїСЂРёР»РѕР¶РµРЅРёРµ, С‚Р°Рє РєР°Рє СЃРѕСЃС‚РѕСЏРЅРёРµ Р‘Р” РЅРµРїСЂРµРґСЃРєР°Р·СѓРµРјРѕ
         Environment.Exit(1);
     }
 
-    // Инициализация дефолтного админа
+    // РРЅРёС†РёР°Р»РёР·Р°С†РёСЏ РґРµС„РѕР»РЅРѕРіРѕ Р°РґРјРёРЅР°
     if (!db.Users.Any())
     {
         var auth = scope.ServiceProvider.GetRequiredService<AuthService>();
@@ -255,17 +259,17 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseCors(x => x
-    .WithOrigins("http://localhost:5173") // ВАЖНО: Для SignalR нужно явно указать Origin фронта (или AllowAnyOrigin, но с Credentials аккуратнее)
+    .WithOrigins("http://localhost:5173") // Р’РђР–РќРћ: Р”Р»СЏ SignalR РЅСѓР¶РЅРѕ СЏРІРЅРѕ СѓРєР°Р·Р°С‚СЊ Origin С„СЂРѕРЅС‚Р° (РёР»Рё AllowAnyOrigin, РЅРѕ СЃ Credentials Р°РєРєСѓСЂР°С‚РЅРµРµ)
     .AllowAnyMethod()
     .AllowAnyHeader()
-    .AllowCredentials()); // <--- ВАЖНО для SignalR
+    .AllowCredentials()); // <--- Р’РђР–РќРћ РґР»СЏ SignalR
 
 app.UseStaticFiles();
 app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
-// Маппим Хаб
+// РњР°РїРїРёРј РҐР°Р±
 app.MapHub<NotificationHub>("/api/hub/notifications"); // <--- NEW
 
 app.MapFallbackToFile("index.html");

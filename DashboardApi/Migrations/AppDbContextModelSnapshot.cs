@@ -71,6 +71,30 @@ namespace DashboardApi.Migrations
                     b.ToTable("Categories");
                 });
 
+            modelBuilder.Entity("DashboardApi.Data.Models.CryptoWatchlistItem", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("CoinId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("DashboardId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DashboardId", "CoinId")
+                        .IsUnique();
+
+                    b.ToTable("CryptoWatchlistItems");
+                });
+
             modelBuilder.Entity("DashboardApi.Data.Models.Dashboard", b =>
                 {
                     b.Property<int>("Id")
@@ -141,9 +165,10 @@ namespace DashboardApi.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("DashboardId");
-
                     b.HasIndex("UserId");
+
+                    b.HasIndex("DashboardId", "UserId")
+                        .IsUnique();
 
                     b.ToTable("DashboardAccesses");
                 });
@@ -192,7 +217,8 @@ namespace DashboardApi.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("UserId");
+                    b.HasIndex("UserId")
+                        .IsUnique();
 
                     b.ToTable("DndCatalogs");
                 });
@@ -212,9 +238,120 @@ namespace DashboardApi.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("DashboardId");
+                    b.HasIndex("DashboardId")
+                        .IsUnique();
 
                     b.ToTable("DndCharacters");
+                });
+
+            modelBuilder.Entity("DashboardApi.Data.Models.EmailSettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("AllowSelfSigned")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("DashboardId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ExcludeSenderRegex")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ExcludeSubjectRegex")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("FetchLimit")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Host")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LinkTemplate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Mailbox")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Password")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Pop3SeenRetentionDays")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Port")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Protocol")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SecurityMode")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Username")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DashboardId")
+                        .IsUnique();
+
+                    b.ToTable("EmailSettings");
+                });
+
+            modelBuilder.Entity("DashboardApi.Data.Models.FiatSettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("BaseCurrency")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("DashboardId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("UseInverse")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DashboardId")
+                        .IsUnique();
+
+                    b.ToTable("FiatSettings");
+                });
+
+            modelBuilder.Entity("DashboardApi.Data.Models.FiatTargetCurrency", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("CurrencyCode")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("FiatSettingsId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FiatSettingsId", "CurrencyCode")
+                        .IsUnique();
+
+                    b.ToTable("FiatTargetCurrencies");
                 });
 
             modelBuilder.Entity("DashboardApi.Data.Models.Integration", b =>
@@ -534,6 +671,57 @@ namespace DashboardApi.Migrations
                     b.ToTable("Tasks");
                 });
 
+            modelBuilder.Entity("DashboardApi.Data.Models.TelegramChatAlias", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("AliasName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("HideText")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("OriginalName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("TelegramSettingsId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TelegramSettingsId", "OriginalName")
+                        .IsUnique();
+
+                    b.ToTable("TelegramChatAliases");
+                });
+
+            modelBuilder.Entity("DashboardApi.Data.Models.TelegramSettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("DashboardId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Session")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DashboardId")
+                        .IsUnique();
+
+                    b.ToTable("TelegramSettings");
+                });
+
             modelBuilder.Entity("DashboardApi.Data.Models.TimeEntry", b =>
                 {
                     b.Property<int>("Id")
@@ -593,6 +781,9 @@ namespace DashboardApi.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("Username")
+                        .IsUnique();
+
                     b.ToTable("Users");
                 });
 
@@ -627,6 +818,107 @@ namespace DashboardApi.Migrations
                     b.ToTable("UserExternalLogins");
                 });
 
+            modelBuilder.Entity("DashboardApi.Data.Models.UserStatusWatchlistItem", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("DashboardId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("WatchedUserId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WatchedUserId");
+
+                    b.HasIndex("DashboardId", "WatchedUserId")
+                        .IsUnique();
+
+                    b.ToTable("UserStatusWatchlistItems");
+                });
+
+            modelBuilder.Entity("DashboardApi.Data.Models.WeatherSettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("CityName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("DashboardId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<double>("Latitude")
+                        .HasColumnType("REAL");
+
+                    b.Property<double>("Longitude")
+                        .HasColumnType("REAL");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DashboardId")
+                        .IsUnique();
+
+                    b.ToTable("WeatherSettings");
+                });
+
+            modelBuilder.Entity("DashboardApi.Data.Models.WebScraperSettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("DashboardId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("InterestsPrompt")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DashboardId")
+                        .IsUnique();
+
+                    b.ToTable("WebScraperSettings");
+                });
+
+            modelBuilder.Entity("DashboardApi.Data.Models.WebScraperTarget", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsEnabled")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TargetType")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Url")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("WebScraperSettingsId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WebScraperSettingsId");
+
+                    b.ToTable("WebScraperTargets");
+                });
+
             modelBuilder.Entity("TagTaskItem", b =>
                 {
                     b.Property<int>("TagsId")
@@ -657,6 +949,17 @@ namespace DashboardApi.Migrations
                 {
                     b.HasOne("DashboardApi.Data.Models.Dashboard", "Dashboard")
                         .WithMany("Categories")
+                        .HasForeignKey("DashboardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Dashboard");
+                });
+
+            modelBuilder.Entity("DashboardApi.Data.Models.CryptoWatchlistItem", b =>
+                {
+                    b.HasOne("DashboardApi.Data.Models.Dashboard", "Dashboard")
+                        .WithMany("CryptoWatchlistItems")
                         .HasForeignKey("DashboardId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
@@ -725,6 +1028,39 @@ namespace DashboardApi.Migrations
                         .IsRequired();
 
                     b.Navigation("Dashboard");
+                });
+
+            modelBuilder.Entity("DashboardApi.Data.Models.EmailSettings", b =>
+                {
+                    b.HasOne("DashboardApi.Data.Models.Dashboard", "Dashboard")
+                        .WithOne("EmailSettings")
+                        .HasForeignKey("DashboardApi.Data.Models.EmailSettings", "DashboardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Dashboard");
+                });
+
+            modelBuilder.Entity("DashboardApi.Data.Models.FiatSettings", b =>
+                {
+                    b.HasOne("DashboardApi.Data.Models.Dashboard", "Dashboard")
+                        .WithOne("FiatSettings")
+                        .HasForeignKey("DashboardApi.Data.Models.FiatSettings", "DashboardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Dashboard");
+                });
+
+            modelBuilder.Entity("DashboardApi.Data.Models.FiatTargetCurrency", b =>
+                {
+                    b.HasOne("DashboardApi.Data.Models.FiatSettings", "FiatSettings")
+                        .WithMany("Targets")
+                        .HasForeignKey("FiatSettingsId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("FiatSettings");
                 });
 
             modelBuilder.Entity("DashboardApi.Data.Models.Integration", b =>
@@ -815,6 +1151,28 @@ namespace DashboardApi.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("DashboardApi.Data.Models.TelegramChatAlias", b =>
+                {
+                    b.HasOne("DashboardApi.Data.Models.TelegramSettings", "TelegramSettings")
+                        .WithMany("Aliases")
+                        .HasForeignKey("TelegramSettingsId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("TelegramSettings");
+                });
+
+            modelBuilder.Entity("DashboardApi.Data.Models.TelegramSettings", b =>
+                {
+                    b.HasOne("DashboardApi.Data.Models.Dashboard", "Dashboard")
+                        .WithOne("TelegramSettings")
+                        .HasForeignKey("DashboardApi.Data.Models.TelegramSettings", "DashboardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Dashboard");
+                });
+
             modelBuilder.Entity("DashboardApi.Data.Models.TimeEntry", b =>
                 {
                     b.HasOne("DashboardApi.Data.Models.TaskItem", "TaskItem")
@@ -835,6 +1193,58 @@ namespace DashboardApi.Migrations
                         .IsRequired();
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("DashboardApi.Data.Models.UserStatusWatchlistItem", b =>
+                {
+                    b.HasOne("DashboardApi.Data.Models.Dashboard", "Dashboard")
+                        .WithMany("UserStatusWatchlistItems")
+                        .HasForeignKey("DashboardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("DashboardApi.Data.Models.User", "WatchedUser")
+                        .WithMany()
+                        .HasForeignKey("WatchedUserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Dashboard");
+
+                    b.Navigation("WatchedUser");
+                });
+
+            modelBuilder.Entity("DashboardApi.Data.Models.WeatherSettings", b =>
+                {
+                    b.HasOne("DashboardApi.Data.Models.Dashboard", "Dashboard")
+                        .WithOne("WeatherSettings")
+                        .HasForeignKey("DashboardApi.Data.Models.WeatherSettings", "DashboardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Dashboard");
+                });
+
+            modelBuilder.Entity("DashboardApi.Data.Models.WebScraperSettings", b =>
+                {
+                    b.HasOne("DashboardApi.Data.Models.Dashboard", "Dashboard")
+                        .WithOne("WebScraperSettings")
+                        .HasForeignKey("DashboardApi.Data.Models.WebScraperSettings", "DashboardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Dashboard");
+                });
+
+            modelBuilder.Entity("DashboardApi.Data.Models.WebScraperTarget", b =>
+                {
+                    b.HasOne("DashboardApi.Data.Models.WebScraperSettings", "WebScraperSettings")
+                        .WithMany("Targets")
+                        .HasForeignKey("WebScraperSettingsId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("WebScraperSettings");
                 });
 
             modelBuilder.Entity("TagTaskItem", b =>
@@ -863,6 +1273,12 @@ namespace DashboardApi.Migrations
 
                     b.Navigation("Categories");
 
+                    b.Navigation("CryptoWatchlistItems");
+
+                    b.Navigation("EmailSettings");
+
+                    b.Navigation("FiatSettings");
+
                     b.Navigation("Integrations");
 
                     b.Navigation("ManualEvents");
@@ -872,6 +1288,19 @@ namespace DashboardApi.Migrations
                     b.Navigation("Reminders");
 
                     b.Navigation("Status");
+
+                    b.Navigation("TelegramSettings");
+
+                    b.Navigation("UserStatusWatchlistItems");
+
+                    b.Navigation("WeatherSettings");
+
+                    b.Navigation("WebScraperSettings");
+                });
+
+            modelBuilder.Entity("DashboardApi.Data.Models.FiatSettings", b =>
+                {
+                    b.Navigation("Targets");
                 });
 
             modelBuilder.Entity("DashboardApi.Data.Models.TaskItem", b =>
@@ -879,11 +1308,21 @@ namespace DashboardApi.Migrations
                     b.Navigation("TimeEntries");
                 });
 
+            modelBuilder.Entity("DashboardApi.Data.Models.TelegramSettings", b =>
+                {
+                    b.Navigation("Aliases");
+                });
+
             modelBuilder.Entity("DashboardApi.Data.Models.User", b =>
                 {
                     b.Navigation("Dashboards");
 
                     b.Navigation("ExternalLogins");
+                });
+
+            modelBuilder.Entity("DashboardApi.Data.Models.WebScraperSettings", b =>
+                {
+                    b.Navigation("Targets");
                 });
 #pragma warning restore 612, 618
         }

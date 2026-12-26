@@ -1,5 +1,4 @@
-﻿
-namespace DashboardApi.DTOs.Email
+﻿namespace DashboardApi.DTOs.Email
 {
     public record EmailConfigDto(
         string Host = "",
@@ -14,7 +13,8 @@ namespace DashboardApi.DTOs.Email
         string? ExcludeSubjectRegex = null,
         string? LinkTemplate = null,
         int Pop3FetchLimit = 15,
-        int Pop3SeenRetentionDays = 30
+        int Pop3SeenRetentionDays = 30,
+        bool UseStartTls = false
     );
 
     public record EmailSettingsViewDto(
@@ -30,7 +30,8 @@ namespace DashboardApi.DTOs.Email
         string? ExcludeSubjectRegex,
         string? LinkTemplate,
         int Pop3FetchLimit,
-        int Pop3SeenRetentionDays
+        int Pop3SeenRetentionDays,
+        bool UseStartTls = false
     );
 
     public record MarkEmailSeenDto(string Uid);

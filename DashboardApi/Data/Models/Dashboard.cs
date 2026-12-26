@@ -27,5 +27,14 @@ namespace DashboardApi.Data.Models
 
         public List<Reminder> Reminders { get; set; } = new();
         public DashboardStatus? Status { get; set; }
+
+        // --- Нормализованные настройки интеграций (Этап 1: добавляются параллельно со старой таблицей Integrations) ---
+        public EmailSettings? EmailSettings { get; set; }
+        public TelegramSettings? TelegramSettings { get; set; }
+        public WeatherSettings? WeatherSettings { get; set; }
+        public FiatSettings? FiatSettings { get; set; }
+        public WebScraperSettings? WebScraperSettings { get; set; }
+        public List<CryptoWatchlistItem> CryptoWatchlistItems { get; set; } = new();
+        public List<UserStatusWatchlistItem> UserStatusWatchlistItems { get; set; } = new();
     }
 }

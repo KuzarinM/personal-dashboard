@@ -6,6 +6,7 @@ using MailKit;
 using MailKit.Net.Imap;
 using MailKit.Net.Pop3;
 using MailKit.Search;
+using MailKit.Security;
 using Microsoft.EntityFrameworkCore;
 using MimeKit;
 using MimeKit.Utils;
@@ -66,6 +67,7 @@ namespace DashboardApi.Services
                 }
 
                 await client.ConnectAsync(config.Host, config.Port, config.UseSsl);
+
                 await client.AuthenticateAsync(config.Username, config.Password);
 
                 IMailFolder folder = client.Inbox;
@@ -122,17 +124,26 @@ namespace DashboardApi.Services
         private async Task<object> FetchPop3Async(int dashboardId, EmailConfigDto config, Regex? senderRx, Regex? subjectRx)
         {
             using var client = new Pop3Client();
+
             try
             {
                 client.Timeout = 12000;
                 if (config.AllowSelfSigned)
                 {
                     client.ServerCertificateValidationCallback = (s, c, h, e) => true;
+                    client.CheckCertificateRevocation = false;
                 }
 
-                await client.ConnectAsync(config.Host, config.Port, config.UseSsl);
-                await client.AuthenticateAsync(config.Username, config.Password);
+                var socketOptions = config.UseStartTls
+                    ? SecureSocketOptions.StartTls
+                    : (config.UseSsl ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.None);
 
+                await client.ConnectAsync(config.Host, config.Port, socketOptions);
+
+                client.Capabilities &= ~Pop3Capabilities.Apop;
+                client.AuthenticationMechanisms.Clear();
+
+                await client.AuthenticateAsync(config.Username, config.Password);
                 HashSet<string> seenUids;
                 using (var scope = _scopeFactory.CreateScope())
                 {

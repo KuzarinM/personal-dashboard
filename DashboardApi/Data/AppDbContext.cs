@@ -30,6 +30,18 @@ namespace DashboardApi.Data
 
         public DbSet<UserExternalLogin> UserExternalLogins { get; set; }
 
+        // --- Нормализованные настройки интеграций (Этап 1) ---
+        public DbSet<EmailSettings> EmailSettings { get; set; }
+        public DbSet<TelegramSettings> TelegramSettings { get; set; }
+        public DbSet<TelegramChatAlias> TelegramChatAliases { get; set; }
+        public DbSet<WeatherSettings> WeatherSettings { get; set; }
+        public DbSet<CryptoWatchlistItem> CryptoWatchlistItems { get; set; }
+        public DbSet<FiatSettings> FiatSettings { get; set; }
+        public DbSet<FiatTargetCurrency> FiatTargetCurrencies { get; set; }
+        public DbSet<WebScraperSettings> WebScraperSettings { get; set; }
+        public DbSet<WebScraperTarget> WebScraperTargets { get; set; }
+        public DbSet<UserStatusWatchlistItem> UserStatusWatchlistItems { get; set; }
+
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
@@ -47,6 +59,118 @@ namespace DashboardApi.Data
             modelBuilder.Entity<UserExternalLogin>()
                 .HasIndex(x => new { x.UserId, x.LoginProvider })
                 .IsUnique();
+
+            // --- Недостающие unique-индексы на существующих таблицах ---
+            modelBuilder.Entity<DashboardAccess>()
+                .HasIndex(a => new { a.DashboardId, a.UserId })
+                .IsUnique();
+
+            modelBuilder.Entity<DndCharacter>()
+                .HasIndex(c => c.DashboardId)
+                .IsUnique();
+
+            modelBuilder.Entity<DndCatalog>()
+                .HasIndex(c => c.UserId)
+                .IsUnique();
+
+            modelBuilder.Entity<User>()
+                .HasIndex(u => u.Username)
+                .IsUnique();
+
+            // --- 1:1 настройки интеграций (FK -> Dashboards.Id, Cascade) ---
+            modelBuilder.Entity<EmailSettings>()
+                .HasIndex(e => e.DashboardId)
+                .IsUnique();
+            modelBuilder.Entity<EmailSettings>()
+                .HasOne(e => e.Dashboard)
+                .WithOne(d => d.EmailSettings)
+                .HasForeignKey<EmailSettings>(e => e.DashboardId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<TelegramSettings>()
+                .HasIndex(t => t.DashboardId)
+                .IsUnique();
+            modelBuilder.Entity<TelegramSettings>()
+                .HasOne(t => t.Dashboard)
+                .WithOne(d => d.TelegramSettings)
+                .HasForeignKey<TelegramSettings>(t => t.DashboardId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<WeatherSettings>()
+                .HasIndex(w => w.DashboardId)
+                .IsUnique();
+            modelBuilder.Entity<WeatherSettings>()
+                .HasOne(w => w.Dashboard)
+                .WithOne(d => d.WeatherSettings)
+                .HasForeignKey<WeatherSettings>(w => w.DashboardId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<FiatSettings>()
+                .HasIndex(f => f.DashboardId)
+                .IsUnique();
+            modelBuilder.Entity<FiatSettings>()
+                .HasOne(f => f.Dashboard)
+                .WithOne(d => d.FiatSettings)
+                .HasForeignKey<FiatSettings>(f => f.DashboardId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<WebScraperSettings>()
+                .HasIndex(w => w.DashboardId)
+                .IsUnique();
+            modelBuilder.Entity<WebScraperSettings>()
+                .HasOne(w => w.Dashboard)
+                .WithOne(d => d.WebScraperSettings)
+                .HasForeignKey<WebScraperSettings>(w => w.DashboardId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            // --- 1:N дочерние сущности ---
+            modelBuilder.Entity<TelegramChatAlias>()
+                .HasIndex(a => new { a.TelegramSettingsId, a.OriginalName })
+                .IsUnique();
+            modelBuilder.Entity<TelegramChatAlias>()
+                .HasOne(a => a.TelegramSettings)
+                .WithMany(t => t.Aliases)
+                .HasForeignKey(a => a.TelegramSettingsId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<CryptoWatchlistItem>()
+                .HasIndex(c => new { c.DashboardId, c.CoinId })
+                .IsUnique();
+            modelBuilder.Entity<CryptoWatchlistItem>()
+                .HasOne(c => c.Dashboard)
+                .WithMany(d => d.CryptoWatchlistItems)
+                .HasForeignKey(c => c.DashboardId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<FiatTargetCurrency>()
+                .HasIndex(t => new { t.FiatSettingsId, t.CurrencyCode })
+                .IsUnique();
+            modelBuilder.Entity<FiatTargetCurrency>()
+                .HasOne(t => t.FiatSettings)
+                .WithMany(f => f.Targets)
+                .HasForeignKey(t => t.FiatSettingsId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<WebScraperTarget>()
+                .HasOne(t => t.WebScraperSettings)
+                .WithMany(w => w.Targets)
+                .HasForeignKey(t => t.WebScraperSettingsId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            // --- M:N Dashboard <-> User (watchlist статусов команды) ---
+            modelBuilder.Entity<UserStatusWatchlistItem>()
+                .HasIndex(w => new { w.DashboardId, w.WatchedUserId })
+                .IsUnique();
+            modelBuilder.Entity<UserStatusWatchlistItem>()
+                .HasOne(w => w.Dashboard)
+                .WithMany(d => d.UserStatusWatchlistItems)
+                .HasForeignKey(w => w.DashboardId)
+                .OnDelete(DeleteBehavior.Cascade);
+            modelBuilder.Entity<UserStatusWatchlistItem>()
+                .HasOne(w => w.WatchedUser)
+                .WithMany()
+                .HasForeignKey(w => w.WatchedUserId)
+                .OnDelete(DeleteBehavior.Cascade);
         }
     }
 }

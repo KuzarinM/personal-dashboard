@@ -290,7 +290,8 @@ namespace DashboardApi.Controllers
                     ExcludeSubjectRegex: "",
                     LinkTemplate: "",
                     Pop3FetchLimit: 15,
-                    Pop3SeenRetentionDays: 30
+                    Pop3SeenRetentionDays: 30,
+                    UseStartTls: false
                 ));
             }
 
@@ -310,7 +311,8 @@ namespace DashboardApi.Controllers
                 ExcludeSubjectRegex: cfg.ExcludeSubjectRegex ?? "",
                 LinkTemplate: cfg.LinkTemplate ?? "",
                 Pop3FetchLimit: cfg.Pop3FetchLimit > 0 ? cfg.Pop3FetchLimit : 15,
-                Pop3SeenRetentionDays: cfg.Pop3SeenRetentionDays > 0 ? cfg.Pop3SeenRetentionDays : 30
+                Pop3SeenRetentionDays: cfg.Pop3SeenRetentionDays > 0 ? cfg.Pop3SeenRetentionDays : 30,
+                UseStartTls: cfg.UseStartTls
             ));
         }
 
@@ -360,14 +362,18 @@ namespace DashboardApi.Controllers
                 catch { }
             }
 
-            // Если новый пароль не передан (оставлен пустым в UI) — сохраняем старый
+            var protocol = string.IsNullOrWhiteSpace(dto.Protocol) ? "IMAP" : dto.Protocol.ToUpperInvariant();
+            var useStartTls = protocol == "POP3" && dto.UseStartTls;
+
             var finalDto = dto with
             {
                 Password = string.IsNullOrEmpty(dto.Password) ? existingPassword : dto.Password,
-                Protocol = string.IsNullOrWhiteSpace(dto.Protocol) ? "IMAP" : dto.Protocol.ToUpperInvariant(),
+                Protocol = protocol,
                 Mailbox = string.IsNullOrWhiteSpace(dto.Mailbox) ? "INBOX" : dto.Mailbox,
                 Pop3FetchLimit = dto.Pop3FetchLimit > 0 ? dto.Pop3FetchLimit : 15,
-                Pop3SeenRetentionDays = dto.Pop3SeenRetentionDays > 0 ? dto.Pop3SeenRetentionDays : 30
+                Pop3SeenRetentionDays = dto.Pop3SeenRetentionDays > 0 ? dto.Pop3SeenRetentionDays : 30,
+                UseStartTls = useStartTls,
+                UseSsl = useStartTls ? false : dto.UseSsl
             };
 
             integration.ConfigJson = JsonConvert.SerializeObject(finalDto);

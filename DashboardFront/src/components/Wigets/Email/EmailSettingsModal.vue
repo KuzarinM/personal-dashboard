@@ -10,6 +10,7 @@ const config = ref({
   host: 'imap.gmail.com',
   port: 993,
   useSsl: true,
+  useStartTls: false,
   username: '',
   password: '',
   hasPassword: false,
@@ -28,10 +29,31 @@ watch(() => props.isOpen, (val) => {
 })
 
 const onProtocolChange = () => {
-  if (config.value.protocol === 'POP3' && config.value.port === 993) {
-    config.value.port = 995
-  } else if (config.value.protocol === 'IMAP' && config.value.port === 995) {
-    config.value.port = 993
+  if (config.value.protocol === 'POP3') {
+    if (config.value.useStartTls) {
+      if ([993, 995].includes(config.value.port)) config.value.port = 110
+    } else if (config.value.port === 993) {
+      config.value.port = 995
+    }
+  } else if (config.value.protocol === 'IMAP') {
+    config.value.useStartTls = false
+    if ([995, 110].includes(config.value.port)) {
+      config.value.port = 993
+    }
+  }
+}
+
+const onSslChange = () => {
+  if (config.value.useSsl && config.value.protocol === 'POP3') {
+    config.value.useStartTls = false
+    if (config.value.port === 110) config.value.port = 995
+  }
+}
+
+const onStartTlsChange = () => {
+  if (config.value.useStartTls) {
+    config.value.useSsl = false
+    if (config.value.port === 995) config.value.port = 110
   }
 }
 
@@ -121,17 +143,21 @@ const save = async () => {
           </div>
         </div>
 
-        <!-- SSL / Self-Signed -->
-        <div class="grid grid-cols-2 gap-3">
+        <!-- SSL / StartTLS / Self-Signed -->
+        <div class="grid gap-3" :class="config.protocol === 'POP3' ? 'grid-cols-2 sm:grid-cols-3' : 'grid-cols-2'">
           <div class="flex items-center gap-3 bg-zinc-900/40 p-2 border border-zinc-800 rounded group hover:border-emerald-500/30 transition">
-            <input type="checkbox" v-model="config.useSsl" id="ssl" class="accent-emerald-500 w-4 h-4 cursor-pointer">
+            <input type="checkbox" v-model="config.useSsl" @change="onSslChange" id="ssl" class="accent-emerald-500 w-4 h-4 cursor-pointer">
             <label for="ssl" class="text-[10px] text-zinc-400 font-mono cursor-pointer uppercase select-none">Use SSL/TLS</label>
+          </div>
+          <div v-if="config.protocol === 'POP3'" class="flex items-center gap-3 bg-zinc-900/40 p-2 border border-zinc-800 rounded group hover:border-amber-500/30 transition">
+            <input type="checkbox" v-model="config.useStartTls" @change="onStartTlsChange" id="starttls" class="accent-amber-500 w-4 h-4 cursor-pointer">
+            <label for="starttls" class="text-[10px] text-zinc-400 font-mono cursor-pointer uppercase select-none">Use StartTLS</label>
           </div>
           <div class="flex items-center gap-3 bg-zinc-900/40 p-2 border border-zinc-800 rounded group hover:border-red-500/30 transition">
             <input type="checkbox" v-model="config.allowSelfSigned" id="selfsigned" class="accent-red-500 w-4 h-4 cursor-pointer">
             <label for="selfsigned" class="text-[10px] text-zinc-400 font-mono cursor-pointer uppercase select-none">Allow Unsafe</label>
           </div>
-        </div>
+        </div>  
 
         <!-- Protocol Specific Settings -->
         <div class="grid grid-cols-2 gap-3">
